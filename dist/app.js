@@ -1478,7 +1478,7 @@
     const traps = Array.isArray(t.lecturer_traps) ? t.lecturer_traps : [];
     const trapsHtml = traps.map(x => `<li>${inlineMd(x)}</li>`).join('');
     const trapsBlock = trapsHtml
-      ? `<section class="block"><h3 class="block-label">Что спросит лектор (ловушки):</h3><ol class="traps">${trapsHtml}</ol></section>`
+      ? `<section class="block"><h3 class="block-label">Что спросит Альмяшева (ловушки):</h3><ol class="traps">${trapsHtml}</ol></section>`
       : '';
 
     if (revealed) {
@@ -2462,8 +2462,8 @@
           <div class="drill-card-head">
             <span class="drill-ico">${ICON.bolt}</span>
             <div>
-              <h3 class="drill-title">Блиц от лектора: Верно / Неверно</h3>
-              <p class="drill-desc">Лектор читает утверждение. Быстро реши: правда или ложь, и получи разбор.</p>
+              <h3 class="drill-title">Блиц от Альмяшевой: Верно / Неверно</h3>
+              <p class="drill-desc">Альмяшева читает утверждение. Быстро реши: правда или ложь, и получи разбор.</p>
             </div>
           </div>
           <div class="drill-stats">
@@ -2503,7 +2503,7 @@
     const topic = q.topic && topicMap.get(q.topic) ? topicMap.get(q.topic) : null;
     const answered = !!sess.answered;
     const streak = state.streak.current;
-    const modeTitle = mode === 'spot' ? 'Найди косяк в конспекте' : 'Блиц от лектора: Верно / Неверно';
+    const modeTitle = mode === 'spot' ? 'Найди косяк в конспекте' : 'Блиц от Альмяшевой: Верно / Неверно';
     let bodyHtml = '';
     let correct = false;
 
@@ -2539,7 +2539,7 @@
         else falseCls += ' is-dim';
       }
       bodyHtml = `<div class="blitz-statement prose">${inlineMd(q.statement)}</div>
-        <p class="hint" style="margin-bottom:10px">Лектор утверждает. Это правда или ложь?</p>
+        <p class="hint" style="margin-bottom:10px">Альмяшева утверждает. Это правда или ложь?</p>
         <div class="blitz-options">
           <button type="button" class="${trueCls}" data-action="drill-answer" data-val="1" aria-keyshortcuts="1"${answered ? ' disabled' : ''}>${ICON.thumbUp}<span>Верно</span></button>
           <button type="button" class="${falseCls}" data-action="drill-answer" data-val="0" aria-keyshortcuts="2"${answered ? ' disabled' : ''}>${ICON.thumbDown}<span>Неверно</span></button>
@@ -2594,7 +2594,7 @@
     const r = ui.drills.result;
     if (!r) return renderDrillsHub();
     const scorePct = pct(r.correct, r.total);
-    const title = r.mode === 'spot' ? 'Найди косяк в конспекте' : 'Блиц от лектора: Верно / Неверно';
+    const title = r.mode === 'spot' ? 'Найди косяк в конспекте' : 'Блиц от Альмяшевой: Верно / Неверно';
     return `<div class="page play-wrap">
       <div class="result-panel panel">
         <div class="result-ring" style="--p:${scorePct}%">
