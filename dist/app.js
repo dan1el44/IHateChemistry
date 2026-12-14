@@ -1,4 +1,4 @@
-/* ХимЭкзамен — автономный тренажёр по общей химии */
+/* IHateChemistry — автономный тренажёр по общей химии */
 (() => {
   'use strict';
 
@@ -3127,7 +3127,7 @@
   function compactToState(p) {
     if (!p || typeof p !== 'object' || Array.isArray(p)) throw new Error('Пустой код прогресса');
     if (p.v !== 1 && p.v !== 2 && p.v !== undefined) throw new Error('Код создан в несовместимой версии');
-    if (!('x' in p) && !('r' in p) && !('c' in p) && !('q' in p)) throw new Error('Это не код прогресса ХимЭкзамена');
+    if (!('x' in p) && !('r' in p) && !('c' in p) && !('q' in p)) throw new Error('Это не код прогресса IHateChemistry');
 
     const raw = defaultState();
     raw.xp = p.x;
