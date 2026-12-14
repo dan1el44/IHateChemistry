@@ -1,0 +1,4307 @@
+/* ХимЭкзамен — автономный тренажёр по общей химии */
+(() => {
+  'use strict';
+
+  // ======================================================================
+  // 1. Данные
+  // ======================================================================
+
+  const TICKETS = Array.isArray(window.TICKETS_DATA) ? window.TICKETS_DATA : [];
+  const PACK = window.STUDY_PACK && typeof window.STUDY_PACK === 'object' ? window.STUDY_PACK : {};
+  const SUMMARIES = Array.isArray(PACK.topic_summaries) ? PACK.topic_summaries : [];
+  const QUIZZES = Array.isArray(PACK.quizzes) ? PACK.quizzes : [];
+  const RAW_DRILLS = PACK.drills && typeof PACK.drills === 'object' ? PACK.drills : {};
+  const DRILL_SPOT = Array.isArray(RAW_DRILLS.spot_the_error) ? RAW_DRILLS.spot_the_error : [];
+  const DRILL_BLITZ = Array.isArray(RAW_DRILLS.lecturer_blitz) ? RAW_DRILLS.lecturer_blitz : [];
+  const DRILL_MATCH = Array.isArray(RAW_DRILLS.formula_match) ? RAW_DRILLS.formula_match : [];
+
+  const TOPIC_META = {
+    'Коллоидная химия': { short: 'Коллоидная химия', abbr: 'КХ' },
+    'Химия твёрдого тела': { short: 'Химия твёрдого тела', abbr: 'ТТ' },
+    'Стехиометрия': { short: 'Стехиометрия', abbr: 'СХ' },
+    'Химическая термодинамика': { short: 'Термодинамика', abbr: 'ТД' },
+    'Строение вещества и химическая связь': { short: 'Строение вещества', abbr: 'СВ' },
+    'Химическое равновесие': { short: 'Равновесие', abbr: 'ХР' },
+    'Фазовые равновесия и диаграммы состояния': { short: 'Фазовые равновесия', abbr: 'ФР' },
+    'Химическая кинетика': { short: 'Кинетика', abbr: 'КН' },
+    'Растворы': { short: 'Растворы', abbr: 'РС' },
+    'Электрохимия': { short: 'Электрохимия', abbr: 'ЭХ' },
+  };
+  const FALLBACK_META = { short: 'Раздел', abbr: 'ХХ' };
+
+  const topicMap = new Map();
+  const topicOrder = [];
+  function ensureTopic(name) {
+    if (!topicMap.has(name)) {
+      const meta = Object.assign({ short: name, abbr: FALLBACK_META.abbr }, TOPIC_META[name] || {});
+      const t = { name, short: meta.short, abbr: meta.abbr, summary: null, cards: [], questions: [] };
+      topicMap.set(name, t);
+      topicOrder.push(t);
+    }
+    return topicMap.get(name);
+  }
+  SUMMARIES.forEach(s => { if (s && s.topic) ensureTopic(s.topic).summary = s; });
+  TICKETS.forEach(t => { if (t && t.topic) ensureTopic(t.topic).cards.push(t); });
+  QUIZZES.forEach(q => { if (q && q.topic) ensureTopic(q.topic).questions.push(q); });
+  const TOPICS = topicOrder;
+  const TICKET_BY_FILE = new Map();
+  const TICKET_INDEX = new Map();
+  TICKETS.forEach((t, i) => { TICKET_BY_FILE.set(t.file, t); TICKET_INDEX.set(t.file, i); });
+
+  // ---- Распределение карточек по билетам и вопросам ----
+  // Основная серия скриншотов: photo_1..24 — билеты 6..20 (часть билетов
+  // занимает 2–3 скрина), photo_25..100 — вопросы 21..96 (номер = photo − 4).
+  // Малая серия 22-03-34: photo_1..6 — билеты 1..5 (билет 1 занимает два скрина).
+  const TICKET_SMALL_MAP = [1, 1, 2, 3, 4, 5];
+  const TICKET_MAIN_MAP = [6, 7, 8, 8, 9, 10, 10, 11, 12, 12, 12, 13, 14, 14, 15, 15, 16, 16, 17, 19, 19, 20, 20, 20];
+  const PHOTO_RE = /^photo_(\d+)_\d{4}-\d{2}-\d{2}_(\d{2})-(\d{2})-(\d{2})\.jpg$/;
+
+  function parseTicketMeta(file) {
+    const m = PHOTO_RE.exec(String(file || ''));
+    if (!m) return null;
+    const num = Number(m[1]);
+    const series = m[2] + '-' + m[3] + '-' + m[4];
+    let ticket;
+    let order;
+    if (series === '22-03-34') {
+      if (num < 1 || num > TICKET_SMALL_MAP.length) return null;
+      ticket = TICKET_SMALL_MAP[num - 1];
+      order = num;
+    } else if (num >= 1 && num <= TICKET_MAIN_MAP.length) {
+      ticket = TICKET_MAIN_MAP[num - 1];
+      order = 100 + num;
+    } else if (num >= 25 && num <= 100) {
+      ticket = num - 4;
+      order = 100 + num;
+    } else {
+      return null;
+    }
+    const kind = ticket <= 20 ? 'Билет' : 'Вопрос';
+    return { ticket, kind, base: kind + ' ' + ticket, order };
+  }
+
+  const CARD_INFO = new Map();
+  const ticketCards = new Map();
+  TICKETS.forEach((t, i) => {
+    const info = parseTicketMeta(t.file) || { ticket: 0, kind: 'Карточка', base: 'Карточка', order: 500 + i };
+    CARD_INFO.set(t.file, Object.assign(info, { part: 0, parts: 1, label: info.base }));
+    if (info.ticket) {
+      if (!ticketCards.has(info.ticket)) ticketCards.set(info.ticket, []);
+      ticketCards.get(info.ticket).push(t);
+    }
+  });
+  ticketCards.forEach(cards => {
+    cards.sort((a, b) => CARD_INFO.get(a.file).order - CARD_INFO.get(b.file).order);
+    cards.forEach((t, idx) => {
+      const info = CARD_INFO.get(t.file);
+      info.part = idx;
+      info.parts = cards.length;
+      info.label = cards.length > 1 ? info.base + ' · ч. ' + (idx + 1) : info.base;
+    });
+  });
+  const TICKET_GROUPS = Array.from(ticketCards.keys())
+    .sort((a, b) => a - b)
+    .map(num => {
+      const cards = ticketCards.get(num);
+      const head = CARD_INFO.get(cards[0].file);
+      return { ticket: num, kind: head.kind, base: head.base, topic: cards[0].topic, cards };
+    })
+    .filter(g => !!g.topic);
+  const TOPIC_POS = new Map(TOPICS.map((t, i) => [t.name, i]));
+
+  function cardInfo(t) {
+    return (t && CARD_INFO.get(t.file)) || { ticket: 0, kind: 'Карточка', base: 'Карточка', order: 0, part: 0, parts: 1, label: 'Карточка' };
+  }
+
+  function topicPos(name) {
+    return TOPIC_POS.has(name) ? TOPIC_POS.get(name) : 999;
+  }
+
+  function sortCardsByTicket(list) {
+    return list.slice().sort((a, b) => {
+      const ia = cardInfo(a);
+      const ib = cardInfo(b);
+      const ta = ia.ticket || 9999;
+      const tb = ib.ticket || 9999;
+      if (ta !== tb) return ta - tb;
+      return ia.order - ib.order;
+    });
+  }
+
+  const XP = { read: 25, card: 2, quiz: 5, exam: 5, drill: 4 };
+  const RANKS = [
+    { min: 0, name: 'Недопуск', note: 'Всё только начинается: открой конспект и первую карточку' },
+    { min: 80, name: 'Первокурсник', note: 'Первые формулы уже в голове' },
+    { min: 220, name: 'Знаток формул', note: 'Квизы даются всё легче' },
+    { min: 420, name: 'Допущен к экзамену', note: 'Половина пути позади' },
+    { min: 650, name: 'Кандидат на автомат', note: 'Осталось только закрепить' },
+    { min: 900, name: 'Готов к экзамену', note: 'Экзамен не страшен' },
+  ];
+  const READY_WEIGHTS = { read: 35, cards: 30, quiz: 35 };
+  const EXAM_MIX_SIZE = 15;
+  const DRILL_ROUND_SIZE = 10;
+  const MATCH_BATCH_SIZE = 5;
+
+  // ======================================================================
+  // 2. Утилиты
+  // ======================================================================
+
+  const $ = (sel, root) => (root || document).querySelector(sel);
+
+  function escapeHtml(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function clampInt(v, min, max, dflt) {
+    const n = Math.round(Number(v));
+    if (!Number.isFinite(n)) return dflt;
+    return Math.min(max, Math.max(min, n));
+  }
+
+  function shuffle(arr) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = a[i]; a[i] = a[j]; a[j] = tmp;
+    }
+    return a;
+  }
+
+  function sample(arr, k) { return shuffle(arr).slice(0, k); }
+
+  function normText(s) {
+    return String(s == null ? '' : s).toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ');
+  }
+
+  function pct(n, d) { return d > 0 ? Math.round((n / d) * 100) : 0; }
+
+  const svg = (inner, size) =>
+    `<svg viewBox="0 0 24 24" width="${size || 18}" height="${size || 18}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+
+  const ICON = {
+    chevLeft: svg('<path d="M14.5 5.5L8 11.5l6.5 6.5"/>'),
+    chevRight: svg('<path d="M9.5 5.5L16 11.5l-6.5 6.5"/>'),
+    arrowLeft: svg('<path d="M19 12H5M11 6l-6 6 6 6"/>'),
+    arrowRight: svg('<path d="M5 12h14M13 6l6 6-6 6"/>'),
+    check: svg('<path d="M4.5 12.5l5 5 10-11"/>'),
+    x: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
+    search: svg('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>'),
+    eye: svg('<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>'),
+    image: svg('<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M21 15.5l-5-4.5-8.5 8.5"/>'),
+    flame: svg('<path d="M12 2.8c.4 3.2 4.8 5.3 4.8 10.3a4.8 4.8 0 0 1-9.6 0c0-1.7.8-3 1.7-4 .2 1.3.9 2.1 1.7 2.5-.5-3 .7-6.2 1.4-8.8z"/>'),
+    alert: svg('<path d="M12 3.4L2.8 19.4h18.4z"/><path d="M12 9.6v4.6"/><circle cx="12" cy="16.8" r=".9" fill="currentColor" stroke="none"/>'),
+    bolt: svg('<path d="M13 2.8L5.5 13.4h5.2l-1 7.8 7.8-10.8h-5.3z"/>'),
+    link: svg('<path d="M10 13.5a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.4 1.4"/><path d="M14 10.5a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.4-1.4"/>'),
+    book: svg('<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15.5H6.5A2.5 2.5 0 0 0 4 21z"/><path d="M4 18.5A2.5 2.5 0 0 1 6.5 16H20"/>'),
+    cards: svg('<rect x="3" y="6.5" width="14" height="14" rx="2.5"/><path d="M7.5 3.5H19A2.5 2.5 0 0 1 21.5 6v11.5"/>'),
+    sparkle: svg('<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/>'),
+    thumbUp: svg('<path d="M7 10.5v9H4a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3zM7 10.5l4.3-7a1.7 1.7 0 0 1 2.9 1.7L13 9.5h5.4a2 2 0 0 1 2 2.4l-1.2 5.9a2.4 2.4 0 0 1-2.3 1.9H7"/>'),
+    thumbDown: svg('<path d="M17 13.5v-9h3a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-3zM17 13.5l-4.3 7a1.7 1.7 0 0 1-2.9-1.7l1.2-5.3H5.6a2 2 0 0 1-2-2.4l1.2-5.9A2.4 2.4 0 0 1 7.1 3.5H17"/>'),
+    circleCheck: svg('<circle cx="12" cy="12" r="9"/><path d="M8 12.4l2.7 2.7L16.2 9.4"/>'),
+    circleX: svg('<circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/>'),
+    info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="8" r=".9" fill="currentColor" stroke="none"/>'),
+    copy: svg('<rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.8A2.3 2.3 0 0 0 13.2 4.5H6.8A2.3 2.3 0 0 0 4.5 6.8v6.4a2.3 2.3 0 0 0 2.3 2.3h1.7"/>'),
+    upload: svg('<path d="M12 16V4M7.5 8.5L12 4l4.5 4.5M4.5 19.5h15"/>'),
+    download: svg('<path d="M12 4v12M7.5 11.5L12 16l4.5-4.5M4.5 19.5h15"/>'),
+    refresh: svg('<path d="M20 11.5a8 8 0 1 0-2.3 6.3"/><path d="M20 4.5v6h-6"/>'),
+    keep: svg('<path d="M5 4.5h14v16l-7-4.2-7 4.2z"/>'),
+    medal: svg('<circle cx="12" cy="9" r="6"/><path d="M8.5 14L7 21l5-2.6L17 21l-1.5-7"/>'),
+    list: svg('<path d="M8 6.5h12M8 12h12M8 17.5h12"/><circle cx="4" cy="6.5" r="1" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="4" cy="17.5" r="1" fill="currentColor" stroke="none"/>'),
+    target: svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/>'),
+    inbox: svg('<path d="M3.5 13.5l2.8-8A2 2 0 0 1 8.2 4h7.6a2 2 0 0 1 1.9 1.5l2.8 8"/><path d="M3.5 13.5V18a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-4.5h-5.2a1.5 1.5 0 0 1-1.4 1.5h-3.8a1.5 1.5 0 0 1-1.4-1.5z"/>'),
+  };
+
+  // ======================================================================
+  // 3. Markdown + KaTeX
+  // ======================================================================
+
+  const KATEX_OPTS = {
+    delimiters: [
+      { left: '$$', right: '$$', display: true },
+      { left: '\\[', right: '\\]', display: true },
+      { left: '$', right: '$', display: false },
+      { left: '\\(', right: '\\)', display: false },
+    ],
+    throwOnError: false,
+    strict: 'ignore',
+    ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'option', 'select'],
+  };
+
+  let mathRetries = 0;
+  let mathRetryTimer = null;
+
+  function renderMath(el) {
+    if (!el) return;
+    if (typeof window.renderMathInElement === 'function') {
+      try {
+        window.renderMathInElement(el, KATEX_OPTS);
+      } catch (err) {
+        if (window.console && console.warn) console.warn('KaTeX render error:', err);
+      }
+      return;
+    }
+    scheduleMathRetry();
+  }
+
+  function scheduleMathRetry() {
+    if (mathRetryTimer || mathRetries >= 15) return;
+    mathRetries++;
+    mathRetryTimer = setTimeout(() => {
+      mathRetryTimer = null;
+      if (typeof window.renderMathInElement === 'function') {
+        renderMath($('#app'));
+        renderMath($('#modalRoot'));
+      } else {
+        scheduleMathRetry();
+      }
+    }, 450);
+  }
+
+  function mathRegex() {
+    return /\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\$(?:\\.|[^$\\\n])+?\$/g;
+  }
+
+  function inlineNoMath(s) {
+    let h = escapeHtml(s);
+    h = h.replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>');
+    h = h.replace(/`([^`\n]+?)`/g, '<code>$1</code>');
+    return h;
+  }
+
+  function inlineMd(text) {
+    if (text == null) return '';
+    const s = String(text);
+    const re = mathRegex();
+    let out = '';
+    let last = 0;
+    let m;
+    while ((m = re.exec(s)) !== null) {
+      out += inlineNoMath(s.slice(last, m.index));
+      out += escapeHtml(m[0]);
+      last = m.index + m[0].length;
+    }
+    out += inlineNoMath(s.slice(last));
+    return out;
+  }
+
+  function collectMathFrom(lines, k) {
+    const first = String(lines[k]).trim();
+    if (!first.startsWith('$$')) return null;
+    let text = first;
+    let j = k;
+    while (text.indexOf('$$', 2) === -1 && j + 1 < lines.length) {
+      j++;
+      text += '\n' + String(lines[j]).trim();
+    }
+    return { text, next: j + 1 };
+  }
+
+  function splitTableRow(line) {
+    let s = line.trim();
+    if (s.startsWith('|')) s = s.slice(1);
+    if (s.endsWith('|')) s = s.slice(0, -1);
+    return s.split('|').map(c => c.trim());
+  }
+
+  const LIST_ITEM_RE = /^(\s*)([-*]|\d+[.)])\s+(.*)$/;
+  const TABLE_SEP_RE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+
+  function renderListChunk(chunk) {
+    let html = '';
+    const stack = [];
+    let k = 0;
+    while (k < chunk.length) {
+      const raw = chunk[k];
+      const trimmed = raw.trim();
+      const m = LIST_ITEM_RE.exec(raw);
+      if (m) {
+        const indent = m[1].replace(/\t/g, '  ').length;
+        const tag = /\d/.test(m[2]) ? 'ol' : 'ul';
+        while (stack.length && stack[stack.length - 1].indent > indent) {
+          const top = stack.pop();
+          html += `</li></${top.tag}>`;
+        }
+        if (!stack.length) {
+          html += `<${tag}>`;
+          stack.push({ indent, tag });
+          html += '<li>' + inlineMd(m[3]);
+        } else if (stack[stack.length - 1].indent < indent) {
+          html += `<${tag}>`;
+          stack.push({ indent, tag });
+          html += '<li>' + inlineMd(m[3]);
+        } else if (stack[stack.length - 1].tag !== tag) {
+          const top = stack.pop();
+          html += `</li></${top.tag}><${tag}>`;
+          stack.push({ indent, tag });
+          html += '<li>' + inlineMd(m[3]);
+        } else {
+          html += '</li><li>' + inlineMd(m[3]);
+        }
+        k++;
+        continue;
+      }
+      const mathRes = collectMathFrom(chunk, k);
+      if (mathRes) {
+        html += '<div class="math-block">' + inlineMd(mathRes.text) + '</div>';
+        k = mathRes.next;
+        continue;
+      }
+      if (trimmed) html += '<br>' + inlineMd(trimmed);
+      k++;
+    }
+    while (stack.length) {
+      const top = stack.pop();
+      html += `</li></${top.tag}>`;
+    }
+    return html;
+  }
+
+  function mdToHtml(src, headings) {
+    if (src == null || src === '') return '';
+    const lines = String(src).replace(/\r\n?/g, '\n').split('\n');
+    const n = lines.length;
+    const out = [];
+    let para = [];
+    let i = 0;
+
+    const flushPara = () => {
+      if (!para.length) return;
+      const text = para.join('\n').trim();
+      para = [];
+      if (!text) return;
+      if (!text.includes('\n') && /^\[[^\]]+\]$/.test(text)) {
+        out.push('<p class="figure-note">' + inlineMd(text) + '</p>');
+      } else {
+        out.push('<p>' + text.split('\n').map(l => inlineMd(l.trim())).join('<br>') + '</p>');
+      }
+    };
+
+    while (i < n) {
+      const raw = lines[i];
+      const line = raw.trim();
+
+      if (!line) { flushPara(); i++; continue; }
+
+      const hm = /^(#{1,6})\s+(.+)$/.exec(line);
+      if (hm) {
+        flushPara();
+        const lvl = Math.min(6, Math.max(2, hm[1].length + 1));
+        if (Array.isArray(headings) && (lvl === 3 || lvl === 4)) {
+          const hid = 'sum-h-' + (headings.length + 1);
+          const hHtml = inlineMd(hm[2]);
+          headings.push({ id: hid, level: lvl, html: hHtml });
+          out.push(`<h${lvl} id="${hid}" class="sum-anchor">${hHtml}</h${lvl}>`);
+        } else {
+          out.push(`<h${lvl}>${inlineMd(hm[2])}</h${lvl}>`);
+        }
+        i++;
+        continue;
+      }
+
+      if (line.startsWith('|') && i + 1 < n && TABLE_SEP_RE.test(lines[i + 1]) && lines[i + 1].includes('-')) {
+        flushPara();
+        const head = splitTableRow(lines[i]);
+        i += 2;
+        const rows = [];
+        while (i < n && lines[i].trim().startsWith('|')) {
+          if (!TABLE_SEP_RE.test(lines[i])) rows.push(splitTableRow(lines[i]));
+          i++;
+        }
+        let t = '<div class="table-wrap"><table><thead><tr>' + head.map(c => '<th>' + inlineMd(c) + '</th>').join('') + '</tr></thead><tbody>';
+        for (const row of rows) t += '<tr>' + row.map(c => '<td>' + inlineMd(c) + '</td>').join('') + '</tr>';
+        t += '</tbody></table></div>';
+        out.push(t);
+        continue;
+      }
+
+      if (line.startsWith('$$')) {
+        flushPara();
+        const res = collectMathFrom(lines, i);
+        out.push('<div class="math-block">' + inlineMd(res.text) + '</div>');
+        i = res.next;
+        continue;
+      }
+
+      if (LIST_ITEM_RE.test(raw)) {
+        flushPara();
+        const chunk = [];
+        let j = i;
+        while (j < n) {
+          const cur = lines[j];
+          const curTrim = cur.trim();
+          if (!curTrim) break;
+          if (LIST_ITEM_RE.test(cur)) { chunk.push(cur); j++; continue; }
+          if (/^\s{2,}/.test(cur)) { chunk.push(cur); j++; continue; }
+          if (curTrim.startsWith('$$')) {
+            const res = collectMathFrom(lines, j);
+            for (let q = j; q < res.next; q++) chunk.push(lines[q]);
+            j = res.next;
+            continue;
+          }
+          break;
+        }
+        out.push(renderListChunk(chunk));
+        i = j;
+        continue;
+      }
+
+      para.push(raw);
+      i++;
+    }
+    flushPara();
+    return out.join('');
+  }
+
+  function splitOutsideMath(text, sep) {
+    const s = String(text == null ? '' : text);
+    const re = mathRegex();
+    const parts = [];
+    let cur = '';
+    let last = 0;
+    let m;
+    const pushSplit = (segment) => {
+      const pieces = segment.split(sep);
+      for (let idx = 0; idx < pieces.length - 1; idx++) {
+        cur += pieces[idx];
+        parts.push(cur);
+        cur = '';
+      }
+      cur += pieces[pieces.length - 1];
+    };
+    while ((m = re.exec(s)) !== null) {
+      pushSplit(s.slice(last, m.index));
+      cur += m[0];
+      last = m.index + m[0].length;
+    }
+    pushSplit(s.slice(last));
+    parts.push(cur);
+    return parts.map(x => x.trim()).filter(Boolean);
+  }
+
+  // ======================================================================
+  // 4. Состояние и прогресс
+  // ======================================================================
+
+  const STORAGE_KEY = 'chem_exam_progress_v1';
+
+  function defaultState() {
+    return {
+      v: 2,
+      xp: 0,
+      read: {},
+      cards: {},
+      cardXp: {},
+      quizBest: {},
+      examBest: null,
+      drills: {
+        spot: { answered: 0, correct: 0 },
+        blitz: { answered: 0, correct: 0 },
+        match: { matched: 0, mistakes: 0, batches: 0 },
+      },
+      streak: { current: 0, best: 0 },
+      items: {},
+      ticketRuns: {},
+      updatedAt: 0,
+    };
+  }
+
+  function normalizeState(raw) {
+    const s = defaultState();
+    if (!raw || typeof raw !== 'object') return s;
+    s.xp = clampInt(raw.xp, 0, 999999, 0);
+
+    const readRaw = raw.read && typeof raw.read === 'object' ? raw.read : {};
+    if (Array.isArray(readRaw)) {
+      for (const name of readRaw) if (typeof name === 'string' && topicMap.has(name)) s.read[name] = 1;
+    } else {
+      for (const t of TOPICS) if (readRaw[t.name]) s.read[t.name] = 1;
+    }
+
+    const cards = raw.cards && typeof raw.cards === 'object' ? raw.cards : {};
+    for (const t of TICKETS) {
+      const v = cards[t.file];
+      if (v === 'know' || v === 'repeat') s.cards[t.file] = v;
+    }
+    const cardXp = raw.cardXp && typeof raw.cardXp === 'object' ? raw.cardXp : {};
+    for (const t of TICKETS) if (cardXp[t.file]) s.cardXp[t.file] = 1;
+
+    const qb = raw.quizBest && typeof raw.quizBest === 'object' ? raw.quizBest : {};
+    for (const t of TOPICS) {
+      const b = qb[t.name];
+      if (b && typeof b === 'object') {
+        s.quizBest[t.name] = {
+          pct: clampInt(b.pct, 0, 100, 0),
+          correct: clampInt(b.correct, 0, 999, 0),
+          total: clampInt(b.total, 1, 999, 1),
+          attempts: clampInt(b.attempts, 1, 9999, 1),
+        };
+      }
+    }
+    if (raw.examBest && typeof raw.examBest === 'object') {
+      s.examBest = {
+        pct: clampInt(raw.examBest.pct, 0, 100, 0),
+        correct: clampInt(raw.examBest.correct, 0, 999, 0),
+        total: clampInt(raw.examBest.total, 1, 999, 1),
+        attempts: clampInt(raw.examBest.attempts, 1, 9999, 1),
+      };
+    }
+    if (raw.drills && typeof raw.drills === 'object') {
+      for (const k of ['spot', 'blitz']) {
+        const x = raw.drills[k];
+        if (x && typeof x === 'object') {
+          const answered = clampInt(x.answered, 0, 999999, 0);
+          s.drills[k] = { answered, correct: Math.min(answered, clampInt(x.correct, 0, 999999, 0)) };
+        }
+      }
+      const mm = raw.drills.match;
+      if (mm && typeof mm === 'object') {
+        s.drills.match = {
+          matched: clampInt(mm.matched, 0, 999999, 0),
+          mistakes: clampInt(mm.mistakes, 0, 999999, 0),
+          batches: clampInt(mm.batches, 0, 999999, 0),
+        };
+      }
+    }
+    if (raw.streak && typeof raw.streak === 'object') {
+      s.streak.current = clampInt(raw.streak.current, 0, 999999, 0);
+      s.streak.best = Math.max(s.streak.current, clampInt(raw.streak.best, 0, 999999, 0));
+    }
+    const items = raw.items && typeof raw.items === 'object' && !Array.isArray(raw.items) ? raw.items : {};
+    for (const key of Object.keys(items)) {
+      const it = items[key];
+      if (!it || typeof it !== 'object') continue;
+      const w = clampInt(it.w, 0, 999999, 0);
+      const r = clampInt(it.r, 0, 999999, 0);
+      const c = clampInt(it.c, 0, 999999, 0);
+      const t = clampInt(it.t, 0, 1e15, 0);
+      if (w > 0 || r > 0 || c > 0) s.items[key] = { w, r, c, t };
+    }
+    const tr = raw.ticketRuns && typeof raw.ticketRuns === 'object' && !Array.isArray(raw.ticketRuns) ? raw.ticketRuns : {};
+    for (const key of Object.keys(tr)) {
+      if (!/^\d+$/.test(key)) continue;
+      const x = tr[key];
+      if (!x || typeof x !== 'object') continue;
+      const num = clampInt(key, 1, 999, 0);
+      if (!num) continue;
+      s.ticketRuns[String(num)] = {
+        attempts: clampInt(x.attempts, 0, 9999, 0),
+        bestKnown: clampInt(x.bestKnown, 0, 999, 0),
+        total: clampInt(x.total, 0, 999, 0),
+        lastSeconds: clampInt(x.lastSeconds, 0, 999999, 0),
+        lastAt: clampInt(x.lastAt, 0, 1e15, 0),
+      };
+    }
+    if (raw.updatedAt) s.updatedAt = clampInt(raw.updatedAt, 0, 1e15, 0);
+    return s;
+  }
+
+  function loadState() {
+    let rawStr = null;
+    try { rawStr = localStorage.getItem(STORAGE_KEY); } catch (err) { return defaultState(); }
+    if (!rawStr) return defaultState();
+    let parsed = null;
+    try { parsed = JSON.parse(rawStr); } catch (err) { parsed = null; }
+    const s = normalizeState(parsed);
+    const wasLegacy = !parsed || typeof parsed !== 'object' || Array.isArray(parsed) || parsed.v !== 2;
+    if (wasLegacy) {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); } catch (err) { /* приватный режим или переполнение */ }
+    }
+    return s;
+  }
+
+  let state = loadState();
+
+  function saveState() {
+    state.updatedAt = Date.now();
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch (err) { /* приватный режим или переполнение — просто продолжаем */ }
+  }
+
+  function topicStats(topic) {
+    const read = !!state.read[topic.name];
+    const totalCards = topic.cards.length;
+    let known = 0;
+    let repeat = 0;
+    for (const c of topic.cards) {
+      const st = state.cards[c.file];
+      if (st === 'know') known++;
+      else if (st === 'repeat') repeat++;
+    }
+    const best = state.quizBest[topic.name] || null;
+    const quizPct = best ? best.pct : 0;
+    const cardPct = totalCards ? (known / totalCards) * 100 : 0;
+    const readiness = Math.min(100, Math.max(0, Math.round(
+      (read ? READY_WEIGHTS.read : 0) +
+      READY_WEIGHTS.cards * (cardPct / 100) +
+      READY_WEIGHTS.quiz * (quizPct / 100)
+    )));
+    return { read, totalCards, known, repeat, best, quizPct, readiness };
+  }
+
+  function overallReadiness() {
+    if (!TOPICS.length) return 0;
+    let sum = 0;
+    for (const t of TOPICS) sum += topicStats(t).readiness;
+    return Math.round(sum / TOPICS.length);
+  }
+
+  function getRankInfo(xp) {
+    let idx = 0;
+    for (let i = 0; i < RANKS.length; i++) if (xp >= RANKS[i].min) idx = i;
+    const cur = RANKS[idx];
+    const next = RANKS[idx + 1] || null;
+    const span = next ? next.min - cur.min : 1;
+    const into = next ? Math.min(span, Math.max(0, xp - cur.min)) : 1;
+    return {
+      idx, cur, next,
+      pct: next ? Math.round((into / span) * 100) : 100,
+      left: next ? Math.max(0, next.min - xp) : 0,
+    };
+  }
+
+  let lastShownXp = state.xp;
+
+  function updateHeader(animate) {
+    const pill = $('#xpPill');
+    const pillText = $('#xpPillText');
+    if (pillText) pillText.textContent = state.xp + ' XP';
+    const ri = getRankInfo(state.xp);
+    const rankEl = $('#headerRank');
+    if (rankEl) rankEl.textContent = ri.cur.name;
+    const bar = $('#headerBar');
+    if (bar) bar.style.width = ri.pct + '%';
+    const xpEl = $('#headerXp');
+    if (xpEl) xpEl.textContent = state.xp + ' / ' + (ri.next ? ri.next.min : state.xp) + ' XP';
+    const nextEl = $('#headerNext');
+    if (nextEl) {
+      nextEl.innerHTML = ri.next
+        ? 'До ранга «' + escapeHtml(ri.next.name) + '»: <b>+' + ri.left + ' XP</b>'
+        : 'Максимальный ранг достигнут';
+    }
+    if (animate && pill && state.xp > lastShownXp) {
+      pill.classList.remove('bump');
+      void pill.offsetWidth;
+      pill.classList.add('bump');
+    }
+    lastShownXp = state.xp;
+  }
+
+  function addXp(amount) {
+    if (!amount) return;
+    state.xp = Math.max(0, state.xp + amount);
+    saveState();
+    updateHeader(true);
+  }
+
+  function recordAnswer(correct) {
+    if (correct) {
+      state.streak.current += 1;
+      if (state.streak.current > state.streak.best) state.streak.best = state.streak.current;
+    } else {
+      state.streak.current = 0;
+    }
+    saveState();
+    return state.streak.current;
+  }
+
+  function recordItemResult(key, correct) {
+    if (!key) return;
+    let it = state.items[key];
+    if (!it) {
+      it = { w: 0, r: 0, c: 0, t: 0 };
+      state.items[key] = it;
+    }
+    if (correct) {
+      it.r += 1;
+      it.c += 1;
+    } else {
+      it.w += 1;
+      it.c = 0;
+      it.t = Date.now();
+    }
+    saveState();
+  }
+
+  function showToast(text, type) {
+    const root = $('#toastRoot');
+    if (!root) return;
+    const el = document.createElement('div');
+    el.className = 'toast' + (type ? ' is-' + type : '');
+    el.textContent = text;
+    root.appendChild(el);
+    while (root.children.length > 3) root.removeChild(root.firstElementChild);
+    setTimeout(() => {
+      el.classList.add('is-out');
+      setTimeout(() => el.remove(), 240);
+    }, 2300);
+  }
+
+  function topicChip(topic, cls) {
+    const pos = topicPos(topic.name);
+    const no = String(pos >= 999 ? 0 : pos + 1).padStart(2, '0');
+    return `<span class="chip-topic${cls ? ' ' + cls : ''}"><span class="chip-topic-no">${no}</span><span>${escapeHtml(topic.short)}</span></span>`;
+  }
+
+  function topicBadge(topic, size) {
+    return `<span class="badge-topic${size ? ' ' + size : ''}" aria-hidden="true">${escapeHtml(topic.abbr)}</span>`;
+  }
+
+  function ctaCheckIcon() { return ICON.circleCheck; }
+
+  function plural(n, one, few, many) {
+    const n10 = n % 10;
+    const n100 = n % 100;
+    if (n10 === 1 && n100 !== 11) return one;
+    if (n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14)) return few;
+    return many;
+  }
+  function countWord(n, one, few, many) { return n + ' ' + plural(n, one, few, many); }
+
+  // ======================================================================
+  // 5. UI-состояние и роутер вкладок
+  // ======================================================================
+
+  const TABS = ['summaries', 'cards', 'quizzes', 'drills', 'progress'];
+  let activeTab = 'summaries';
+
+  const ui = {
+    summaries: { view: 'list', topic: null, simple: false, query: '', hitQuery: '', tocOpen: false },
+    cards: { view: 'list', query: '', topic: 'all', ticket: 'all', status: 'all', queue: [], pos: 0, revealed: false, pass: { know: 0, repeat: 0 }, listScroll: 0, ticketRun: null },
+    quizzes: { view: 'home', session: null, run: null },
+    drills: { view: 'hub', mode: null, session: null, match: null },
+    progress: {},
+    modal: null,
+  };
+
+  function resetTabRoot(tab) {
+    if (tab === 'summaries') {
+      ui.summaries.view = 'list';
+      ui.summaries.topic = null;
+      ui.summaries.simple = false;
+      ui.summaries.query = '';
+      ui.summaries.hitQuery = '';
+      ui.summaries.tocOpen = false;
+    } else if (tab === 'cards') {
+      stopTicketTimer();
+      ui.cards.view = 'list';
+      ui.cards.query = '';
+      ui.cards.topic = 'all';
+      ui.cards.ticket = 'all';
+      ui.cards.status = 'all';
+      ui.cards.queue = [];
+      ui.cards.pos = 0;
+      ui.cards.revealed = false;
+      ui.cards.ticketRun = null;
+    } else if (tab === 'quizzes') {
+      ui.quizzes.view = 'home';
+      ui.quizzes.session = null;
+    } else if (tab === 'drills') {
+      ui.drills.view = 'hub';
+      ui.drills.mode = null;
+      ui.drills.session = null;
+      ui.drills.match = null;
+    }
+  }
+
+  function tabFromHash() {
+    const h = String(location.hash || '').replace(/^#\/?/, '').split(/[?/]/)[0];
+    return TABS.includes(h) ? h : 'summaries';
+  }
+
+  function updateNav() {
+    const links = document.querySelectorAll('#tabbar .tab');
+    for (const a of links) {
+      const on = a.dataset.tab === activeTab;
+      a.classList.toggle('is-active', on);
+      if (on) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
+    }
+  }
+
+  // ======================================================================
+  // 6. Вкладка «Конспекты»
+  // ======================================================================
+
+  let summaryIndex = null;
+
+  const GREEK_TEX = {
+    alpha: 'α', beta: 'β', gamma: 'γ', Gamma: 'Γ', delta: 'δ', Delta: 'Δ',
+    epsilon: 'ε', varepsilon: 'ε', zeta: 'ζ', eta: 'η', theta: 'θ', kappa: 'κ',
+    lambda: 'λ', mu: 'μ', nu: 'ν', xi: 'ξ', pi: 'π', Pi: 'Π', rho: 'ρ',
+    sigma: 'σ', Sigma: 'Σ', tau: 'τ', varphi: 'φ', phi: 'φ', Phi: 'Φ',
+    chi: 'χ', psi: 'ψ', omega: 'ω', Omega: 'Ω',
+  };
+
+  function plainMathText(s) {
+    return String(s == null ? '' : s)
+      .replace(/\\([A-Za-z]+)/g, (m, name) => (GREEK_TEX[name] ? GREEK_TEX[name] : ' '))
+      .replace(/[${}\\]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function plainFromMd(src) {
+    let s = String(src == null ? '' : src);
+    s = s.replace(mathRegex(), m => ' ' + plainMathText(m) + ' ');
+    s = s.replace(/^#{1,6}\s+/gm, '');
+    s = s.replace(/\*\*([^*\n]+?)\*\*/g, '$1');
+    s = s.replace(/`([^`\n]+?)`/g, '$1');
+    s = s.replace(/^\s*[-*]\s+/gm, '');
+    s = s.replace(/^\s*\d+[.)]\s+/gm, '');
+    s = s.replace(/\|/g, ' ');
+    s = s.replace(/\s+/g, ' ').trim();
+    return s;
+  }
+
+  function getSummaryIndex() {
+    if (summaryIndex) return summaryIndex;
+    const idx = [];
+    const push = (topic, mode, badge, text) => {
+      const plain = plainFromMd(text);
+      if (!plain) return;
+      idx.push({ topic, mode, badge, text: plain, norm: normText(plain) });
+    };
+    for (const t of TOPICS) {
+      const sum = t.summary || {};
+      push(t.name, 'full', 'Подробный · Конспект', sum.overview || '');
+      if (typeof sum.simple_explanation === 'string' && sum.simple_explanation.trim()) {
+        push(t.name, 'simple', 'Простыми словами', sum.simple_explanation);
+      }
+      const formulas = Array.isArray(sum.key_formulas) ? sum.key_formulas : [];
+      if (formulas.length) {
+        push(t.name, 'full', 'Формулы', formulas.map(f => plainMathText(f.formula || '') + ' ' + plainFromMd(f.meaning || '')).join(' · '));
+      }
+      const mistakes = Array.isArray(sum.common_mistakes) ? sum.common_mistakes : [];
+      if (mistakes.length) {
+        push(t.name, 'full', 'Ошибки', mistakes.map(m => plainFromMd(m)).join(' · '));
+      }
+    }
+    summaryIndex = idx;
+    return idx;
+  }
+
+  function countOccurrences(hay, needle) {
+    if (!needle) return 0;
+    let n = 0;
+    let i = 0;
+    while ((i = hay.indexOf(needle, i)) !== -1) {
+      n++;
+      i += needle.length;
+    }
+    return n;
+  }
+
+  function sumSearchState() {
+    const raw = String(ui.summaries.query || '').trim();
+    const q = normText(raw).trim();
+    if (q.length < 2) return null;
+    const index = getSummaryIndex();
+    const matched = [];
+    const topicsSet = new Set();
+    let total = 0;
+    for (const e of index) {
+      const c = countOccurrences(e.norm, q);
+      if (!c) continue;
+      total += c;
+      topicsSet.add(e.topic);
+      matched.push(e);
+    }
+    return { raw, q, total, topics: topicsSet.size, matched };
+  }
+
+  function sumSnippetHtml(e, q) {
+    const idx = e.norm.indexOf(q);
+    if (idx === -1) return escapeHtml(e.text.slice(0, 120));
+    const start = Math.max(0, idx - 45);
+    const end = Math.min(e.text.length, idx + q.length + 45);
+    return (start > 0 ? '…' : '') +
+      escapeHtml(e.text.slice(start, idx)) +
+      '<mark>' + escapeHtml(e.text.slice(idx, idx + q.length)) + '</mark>' +
+      escapeHtml(e.text.slice(idx + q.length, end)) +
+      (end < e.text.length ? '…' : '');
+  }
+
+  function sumResultsInner() {
+    const st = sumSearchState();
+    if (!st) return '';
+    const groups = [];
+    const byTopic = new Map();
+    let shown = 0;
+    for (const e of st.matched) {
+      if (shown >= 30) break;
+      let g = byTopic.get(e.topic);
+      if (!g) {
+        g = { topic: e.topic, rows: [] };
+        byTopic.set(e.topic, g);
+        groups.push(g);
+      }
+      if (g.rows.length >= 4) continue;
+      g.rows.push(e);
+      shown++;
+    }
+    const head = `<div class="sum-search-count">Найдено ${st.total} в ${st.topics} ${plural(st.topics, 'теме', 'темах', 'темах')}</div>`;
+    if (!groups.length) {
+      return head + `<div class="sum-search-empty"><p class="hint">Ничего не нашлось. Попробуй другое слово или формулировку.</p></div>`;
+    }
+    const body = groups.map(g => {
+      const topicObj = topicMap.get(g.topic) || ensureTopic(g.topic);
+      const rows = g.rows.map(e => `<button type="button" class="sum-search-row" data-action="sum-open-hit" data-topic="${escapeHtml(e.topic)}" data-mode="${e.mode}" data-query="${escapeHtml(st.raw)}">
+        <span class="sum-search-badge">${escapeHtml(e.badge)}</span>
+        <span class="sum-search-snippet">${sumSnippetHtml(e, st.q)}</span>
+      </button>`).join('');
+      return `<div class="sum-search-group">${topicChip(topicObj)}<div class="sum-search-rows">${rows}</div></div>`;
+    }).join('');
+    return head + body;
+  }
+
+  function updateSummarySearch() {
+    const q = String(ui.summaries.query || '').trim();
+    const active = q.length >= 2;
+    const res = $('#sumResults');
+    const list = $('#sumTopicList');
+    const clearBtn = $('#sumSearchClear');
+    if (res) {
+      res.hidden = !active;
+      res.innerHTML = active ? sumResultsInner() : '';
+    }
+    if (list) list.hidden = active;
+    if (clearBtn) clearBtn.hidden = !ui.summaries.query;
+  }
+
+  function summaryScrollOffset() {
+    const tabbar = document.querySelector('.tabbar');
+    const tabH = tabbar ? tabbar.getBoundingClientRect().height : 48;
+    const toc = document.querySelector('#app .sum-toc');
+    if (!toc) return tabH + 12;
+    return tabH + toc.getBoundingClientRect().height + 12;
+  }
+
+  function scrollToSummaryEl(el, behavior) {
+    if (!el) return false;
+    const rect = el.getBoundingClientRect();
+    const top = Math.max(0, Math.round((window.scrollY || 0) + rect.top - summaryScrollOffset()));
+    window.scrollTo({ top, behavior: behavior || 'auto' });
+    return true;
+  }
+
+  function applySumHit(query, scroll) {
+    const q = normText(query || '').trim();
+    if (q.length < 2) return false;
+    const block = document.querySelector('#app .sum-block');
+    if (!block) return false;
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, null, false);
+    const nodes = [];
+    let node;
+    while ((node = walker.nextNode())) nodes.push(node);
+    const SKIP = '.katex, .katex-display, mark, script, style, textarea, svg';
+    let marks = 0;
+    for (const n of nodes) {
+      if (marks >= 150) break;
+      const parent = n.parentElement;
+      if (!parent) continue;
+      if (parent.closest && parent.closest(SKIP)) continue;
+      const text = n.nodeValue || '';
+      if (!text.trim()) continue;
+      if (typeof window.renderMathInElement !== 'function' && (text.indexOf('$') !== -1 || text.indexOf('\\(') !== -1 || text.indexOf('\\[') !== -1)) continue;
+      const low = text.toLowerCase().replace(/ё/g, 'е');
+      let idx = low.indexOf(q);
+      if (idx === -1) continue;
+      let html = '';
+      let last = 0;
+      while (idx !== -1 && marks < 150) {
+        html += escapeHtml(text.slice(last, idx));
+        html += '<mark class="sum-hit">' + escapeHtml(text.slice(idx, idx + q.length)) + '</mark>';
+        marks++;
+        last = idx + q.length;
+        idx = low.indexOf(q, last);
+      }
+      html += escapeHtml(text.slice(last));
+      const tpl = document.createElement('template');
+      tpl.innerHTML = html;
+      if (n.parentNode) n.parentNode.replaceChild(tpl.content, n);
+    }
+    const first = block.querySelector('.sum-hit');
+    if (first && scroll !== false) {
+      const reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+      scrollToSummaryEl(first, reduce ? 'auto' : 'smooth');
+    }
+    return !!(first && scroll !== false);
+  }
+
+  function renderSummaryList() {
+    const readCount = TOPICS.filter(t => state.read[t.name]).length;
+    const readPct = TOPICS.length ? Math.round((readCount / TOPICS.length) * 100) : 0;
+    const q = String(ui.summaries.query || '').trim();
+    const searching = q.length >= 2;
+    const rows = TOPICS.map(t => {
+      const st = topicStats(t);
+      const sum = t.summary || {};
+      const fCount = Array.isArray(sum.key_formulas) ? sum.key_formulas.length : 0;
+      return `<button type="button" class="topic-row${st.read ? ' is-read' : ''}" data-action="open-summary" data-topic="${escapeHtml(t.name)}">
+        ${topicBadge(t)}
+        <span class="topic-row-main">
+          <span class="topic-row-title">${escapeHtml(t.name)}</span>
+          <span class="topic-row-meta">
+            <span>${countWord(fCount, 'формула', 'формулы', 'формул')}</span>
+            <span>${countWord(t.cards.length, 'карточка', 'карточки', 'карточек')}</span>
+          </span>
+        </span>
+        <span class="read-pill${st.read ? ' is-read' : ''}">${st.read ? ICON.check + 'Прочитано' : 'Не прочитано'}</span>
+      </button>`;
+    }).join('');
+
+    return `<div class="page">
+      <div class="page-head">
+        <span class="eyebrow">Теория</span>
+        <h2 class="page-title">Конспекты</h2>
+        <p class="page-sub">Все ${TOPICS.length} разделов курса: подробный сводный конспект или короткое объяснение простыми словами, ключевые формулы и типичные ошибки. Отмечай прочитанное и получай XP.</p>
+      </div>
+      <div class="read-summary">
+        <span>Прочитано <b>${readCount}</b> из <b>${TOPICS.length}</b></span>
+        <span class="progress-line"><i style="width:${readPct}%"></i></span>
+        <b>${readPct}%</b>
+      </div>
+      <div class="search-wrap sum-search-wrap">
+        <span class="search-ico">${ICON.search}</span>
+        <input type="search" id="sumSearch" class="search-input" placeholder="Поиск по конспектам, формулам и ошибкам…" value="${escapeHtml(ui.summaries.query || '')}" autocomplete="off" enterkeyhint="search" aria-label="Поиск по конспектам">
+        <button type="button" class="search-clear" id="sumSearchClear" data-action="sum-search-clear" aria-label="Очистить поиск"${ui.summaries.query ? '' : ' hidden'}>${ICON.x}</button>
+      </div>
+      <div id="sumResults" class="sum-search-results"${searching ? '' : ' hidden'}>${searching ? sumResultsInner() : ''}</div>
+      <div class="topic-list" id="sumTopicList"${searching ? ' hidden' : ''}>${rows}</div>
+    </div>`;
+  }
+
+  function renderSummaryDetail(topicName) {
+    const t = topicMap.get(topicName);
+    if (!t) { ui.summaries.view = 'list'; return renderSummaryList(); }
+    const st = topicStats(t);
+    const sum = t.summary || {};
+    const formulas = Array.isArray(sum.key_formulas) ? sum.key_formulas : [];
+    const mistakes = Array.isArray(sum.common_mistakes) ? sum.common_mistakes : [];
+
+    const simpleText = typeof sum.simple_explanation === 'string' ? sum.simple_explanation.trim() : '';
+    const hasSimple = !!simpleText;
+    const simpleMode = hasSimple && !!ui.summaries.simple;
+    const fullHeadings = [];
+    const simpleHeadings = [];
+    const overviewHtml = mdToHtml(sum.overview || 'Конспект для этого раздела пока не добавлен.', fullHeadings);
+    const simpleHtml = mdToHtml(simpleText, simpleHeadings);
+    const activeHeadings = simpleMode ? simpleHeadings : fullHeadings;
+    const tocHtml = activeHeadings.length ? `<details class="panel sum-toc"${ui.summaries.tocOpen ? ' open' : ''}>
+        <summary class="sum-toc-sum">Оглавление · ${countWord(activeHeadings.length, 'раздел', 'раздела', 'разделов')}</summary>
+        <div class="sum-toc-list">${activeHeadings.map(h => `<button type="button" class="sum-toc-item${h.level === 4 ? ' is-sub' : ''}" data-action="sum-goto" data-anchor="${h.id}">${h.html}</button>`).join('')}</div>
+      </details>` : '';
+    const modeSegHtml = hasSimple ? `<div class="seg sum-mode" role="group" aria-label="Формат изложения">
+        <button type="button" class="seg-btn${simpleMode ? '' : ' is-active'}" data-action="summary-mode" data-mode="full" aria-pressed="${!simpleMode}">${ICON.book}<span>Подробный конспект</span></button>
+        <button type="button" class="seg-btn${simpleMode ? ' is-active' : ''}" data-action="summary-mode" data-mode="simple" aria-pressed="${simpleMode}">${ICON.sparkle}<span>Простыми словами</span></button>
+      </div>` : '';
+    const summaryBodyHtml = simpleMode
+      ? `<div class="simple-box">
+          <div class="simple-lead">${ICON.sparkle}<span>Короткое объяснение простыми словами: только суть и аналогии, без выкладок — чтобы сначала понять идею, а потом перейти к подробному конспекту.</span></div>
+          <div class="prose simple-prose">${simpleHtml}</div>
+        </div>`
+      : `<div class="prose">${overviewHtml}</div>`;
+    const formulasHtml = formulas.map(f => {
+      const raw = String(f.formula == null ? '' : f.formula).trim();
+      let tex = raw;
+      if (!tex.startsWith('$$') && tex.startsWith('$') && tex.endsWith('$') && tex.length > 2) {
+        const inner = tex.slice(1, -1);
+        if (inner.indexOf('$') === -1) tex = '$$' + inner + '$$';
+      }
+      return `<div class="formula-card">
+        <div class="formula-box">${inlineMd(tex)}</div>
+        ${f.meaning ? `<p class="formula-meaning">${inlineMd(f.meaning)}</p>` : ''}
+      </div>`;
+    }).join('');
+    const mistakesHtml = mistakes.map(m => `<li>${inlineMd(m)}</li>`).join('');
+
+    const practiceRow = `<div class="cta-row">
+      <button type="button" class="btn btn-soft" data-action="practice-quiz" data-topic="${escapeHtml(t.name)}">${ICON.target}<span>Квиз по теме</span></button>
+      <button type="button" class="btn btn-ghost" data-action="practice-cards" data-topic="${escapeHtml(t.name)}">${ICON.cards}<span>Карточки темы</span></button>
+    </div>`;
+
+    const ctaHtml = st.read
+      ? `<div class="cta-done">${ICON.circleCheck}<span>Тема прочитана<small>+${XP.read} XP уже начислены — переходи к практике</small></span></div>${practiceRow}`
+      : `<button type="button" class="btn btn-primary btn-block" data-action="mark-read" data-topic="${escapeHtml(t.name)}">${ICON.check}<span>Отметить тему прочитанной · +${XP.read} XP</span></button>${practiceRow}`;
+
+    return `<div class="page sum-wrap">
+      <div class="sum-top">
+        <button type="button" class="back-btn" data-action="back-summaries">${ICON.arrowLeft}<span>Все разделы</span></button>
+        <span class="read-pill${st.read ? ' is-read' : ''}">${st.read ? ICON.check + 'Прочитано' : 'Не прочитано'}</span>
+      </div>
+      <div class="sum-hero">
+        ${topicBadge(t, 'lg')}
+        <div style="min-width:0">
+          <h2 class="sum-title">${escapeHtml(t.name)}</h2>
+          <div class="sum-meta">
+            <span class="stat-chip"><b>${formulas.length}</b>&nbsp;формул</span>
+            <span class="stat-chip"><b>${t.cards.length}</b>&nbsp;карточек</span>
+            <span class="stat-chip"><b>${t.questions.length}</b>&nbsp;вопросов квиза</span>
+          </div>
+        </div>
+      </div>
+      ${tocHtml}
+
+      <section class="panel sum-block">
+        <div class="sum-block-head"><span class="num">01</span><h3 class="sum-block-title">Сводный конспект</h3></div>
+        ${modeSegHtml}
+        ${summaryBodyHtml}
+      </section>
+
+      <section class="panel sum-block">
+        <div class="sum-block-head"><span class="num">02</span><h3 class="sum-block-title">Ключевые формулы</h3></div>
+        ${formulasHtml ? `<div class="formula-grid">${formulasHtml}</div>` : '<p class="hint">Формулы для этого раздела не указаны.</p>'}
+      </section>
+
+      <section class="panel sum-block">
+        <div class="sum-block-head"><span class="num">03</span><h3 class="sum-block-title">Типичные ошибки</h3></div>
+        ${mistakesHtml ? `<div class="mistakes-box"><ol class="mistakes-list">${mistakesHtml}</ol></div>` : '<p class="hint">Список ошибок пока пуст.</p>'}
+      </section>
+
+      <section class="panel cta-panel">${ctaHtml}</section>
+    </div>`;
+  }
+
+  function renderSummaries() {
+    if (ui.summaries.view === 'detail' && ui.summaries.topic) return renderSummaryDetail(ui.summaries.topic);
+    return renderSummaryList();
+  }
+
+  function markTopicRead(topicName) {
+    if (!topicName || state.read[topicName]) return;
+    state.read[topicName] = 1;
+    saveState();
+    addXp(XP.read);
+    showToast(`+${XP.read} XP · Тема отмечена прочитанной`, 'xp');
+    render({ keepScroll: true });
+  }
+
+  // ======================================================================
+  // 7. Вкладка «Карточки»
+  // ======================================================================
+
+  function ticketHaystack(t) {
+    if (!t._hay) {
+      const info = cardInfo(t);
+      t._hay = normText([
+        t.title, t.topic, info.base, info.label, t.simple_explanation, t.clean_notes, t.fixed_typos || '',
+        (t.lecturer_traps || []).join(' '), t.text,
+      ].join(' '));
+    }
+    return t._hay;
+  }
+
+  function getBaseCardFilter() {
+    const q = normText(ui.cards.query).trim();
+    const tokens = q ? q.split(' ').filter(Boolean) : [];
+    const topic = ui.cards.topic;
+    const ticket = String(ui.cards.ticket == null ? 'all' : ui.cards.ticket);
+    const out = [];
+    for (const t of TICKETS) {
+      if (topic !== 'all' && t.topic !== topic) continue;
+      if (ticket !== 'all' && String(cardInfo(t).ticket) !== ticket) continue;
+      if (tokens.length) {
+        const hay = ticketHaystack(t);
+        if (!tokens.every(tok => hay.includes(tok))) continue;
+      }
+      out.push(t);
+    }
+    return sortCardsByTicket(out);
+  }
+
+  function filterByStatus(list, status) {
+    if (status === 'all') return list;
+    if (status === 'repeat') return list.filter(t => state.cards[t.file] === 'repeat');
+    if (status === 'know') return list.filter(t => state.cards[t.file] === 'know');
+    return list;
+  }
+
+  function getFilteredTickets() {
+    return filterByStatus(getBaseCardFilter(), ui.cards.status);
+  }
+
+  function cardStatus(t) {
+    const st = state.cards[t.file] || 'new';
+    return {
+      key: st,
+      label: st === 'know' ? 'Изучено' : (st === 'repeat' ? 'На повторение' : 'Новое'),
+    };
+  }
+
+  const TITLE_PREFIX_RE = /^(?:Билет|Вопрос)\s*№?\s*\d+\s*[.)]?\s*/i;
+
+  function cardTitleParts(t) {
+    const raw = String(t && t.title ? t.title : '').trim();
+    const stripped = raw.replace(TITLE_PREFIX_RE, '');
+    const m = /^(.{10,}?)\.\s+(?=[А-ЯЁA-Z0-9])/.exec(stripped);
+    if (m) return { head: m[1], rest: stripped.slice(m[0].length) };
+    return { head: stripped, rest: '' };
+  }
+
+  function notesBody(t) {
+    let src = String(t && t.clean_notes ? t.clean_notes : '');
+    src = src.replace(/^\s*#\s+[^\n]*\n?/, '');
+    src = src.replace(/^\s*\d{1,2}\s+[а-яё]+\s+\d{4}\s*г\.?\s*\d{1,2}:\d{2}\s*\n?/i, '');
+    return src;
+  }
+
+  function ticketNoLabel(info) {
+    if (!info || !info.ticket) return 'Карточка';
+    return info.kind + ' №' + info.ticket + (info.parts > 1 ? ' · ч. ' + (info.part + 1) : '');
+  }
+
+  function statusCounts(base) {
+    const counts = { all: base.length, repeat: 0, know: 0 };
+    for (const t of base) {
+      const s = state.cards[t.file];
+      if (s === 'repeat') counts.repeat++;
+      else if (s === 'know') counts.know++;
+    }
+    return counts;
+  }
+
+  function segButtonsHtml(counts) {
+    const items = [
+      { key: 'all', label: 'Все', count: counts.all },
+      { key: 'repeat', label: 'На повторение', count: counts.repeat },
+      { key: 'know', label: 'Изучено', count: counts.know },
+    ];
+    return items.map(it =>
+      `<button type="button" class="seg-btn${ui.cards.status === it.key ? ' is-active' : ''}" data-action="cards-status" data-status="${it.key}" aria-pressed="${ui.cards.status === it.key}">
+        <span>${it.label}</span><span class="seg-count">${it.count}</span>
+      </button>`
+    ).join('');
+  }
+
+  function ticketChipHtml(t) {
+    const info = cardInfo(t);
+    const cls = info.kind === 'Вопрос' ? ' is-question' : '';
+    return `<span class="ticket-chip${cls}">${ICON.keep}<span>${escapeHtml(info.label)}</span></span>`;
+  }
+
+  function ticketRangeLabel(tickets) {
+    const runs = [];
+    for (const x of tickets) {
+      const last = runs[runs.length - 1];
+      if (last && last.kind === x.kind && x.ticket === last.to + 1) last.to = x.ticket;
+      else runs.push({ kind: x.kind, from: x.ticket, to: x.ticket });
+    }
+    const forms = { 'Билет': ['Билет', 'Билеты'], 'Вопрос': ['Вопрос', 'Вопросы'] };
+    return runs.map(r => {
+      const words = forms[r.kind] || [r.kind, r.kind];
+      if (r.from === r.to) return words[0] + ' ' + r.from;
+      return words[1] + ' ' + r.from + '–' + r.to;
+    }).join(' · ');
+  }
+
+  function cardsGroupHeadHtml(topicName, cards) {
+    const topicObj = topicMap.get(topicName) || ensureTopic(topicName);
+    const seen = new Set();
+    const tickets = [];
+    for (const c of cards) {
+      const info = cardInfo(c);
+      if (!info.ticket || seen.has(info.ticket)) continue;
+      seen.add(info.ticket);
+      tickets.push({ ticket: info.ticket, kind: info.kind });
+    }
+    tickets.sort((a, b) => a.ticket - b.ticket);
+    const range = ticketRangeLabel(tickets);
+    return `<div class="cards-group-head">
+      ${topicChip(topicObj)}
+      <span class="cards-group-meta">${countWord(cards.length, 'карточка', 'карточки', 'карточек')}${range ? ' · ' + escapeHtml(range) : ''}</span>
+    </div>`;
+  }
+
+  function groupCardsByTopic(list) {
+    const out = [];
+    for (const t of list) {
+      const last = out[out.length - 1];
+      if (last && last.topic === t.topic) last.cards.push(t);
+      else out.push({ topic: t.topic, cards: [t] });
+    }
+    return out;
+  }
+
+  function ticketSelectHtml() {
+    const topic = ui.cards.topic;
+    const groups = TICKET_GROUPS
+      .filter(g => topic === 'all' || g.topic === topic)
+      .slice()
+      .sort((a, b) => a.ticket - b.ticket);
+    const totalCards = groups.reduce((n, g) => n + g.cards.length, 0);
+    const parts = [`<option value="all">Все билеты и вопросы (${totalCards})</option>`];
+    for (const g of groups) {
+      const value = String(g.ticket);
+      const sel = String(ui.cards.ticket) === value ? ' selected' : '';
+      parts.push(`<option value="${value}"${sel}>${escapeHtml(g.base)} · ${countWord(g.cards.length, 'карточка', 'карточки', 'карточек')}</option>`);
+    }
+    return parts.join('');
+  }
+
+  function cardTileHtml(t) {
+    const st = cardStatus(t);
+    const snippet = String(t.simple_explanation || t.clean_notes || '').replace(/\s+/g, ' ').trim();
+    const trapsCount = Array.isArray(t.lecturer_traps) ? t.lecturer_traps.length : 0;
+    return `<button type="button" class="tcard" data-action="open-card" data-file="${escapeHtml(t.file)}">
+      <span class="tcard-top">${ticketChipHtml(t)}<span class="status-badge is-${st.key}">${st.label}</span></span>
+      <span class="tcard-title">${inlineMd(cardTitleParts(t).head)}</span>
+      <span class="tcard-snippet">${inlineMd(snippet)}</span>
+      <span class="tcard-foot">
+        <span>${trapsCount ? countWord(trapsCount, 'вопрос', 'вопроса', 'вопросов') + ' самопроверки' : 'Карточка-конспект'}</span>
+        <span class="tcard-go">Открыть ${ICON.arrowRight}</span>
+      </span>
+    </button>`;
+  }
+
+  function cardsResultsInner() {
+    const list = getFilteredTickets();
+    const active = ui.cards.query.trim() || ui.cards.topic !== 'all' || ui.cards.status !== 'all' || ui.cards.ticket !== 'all';
+    const meta = `<div class="results-meta">
+      <span>${list.length ? 'Найдено: ' + countWord(list.length, 'карточка', 'карточки', 'карточек') : 'Ничего не найдено'}</span>
+      ${active ? '<button type="button" class="link-btn" data-action="cards-reset">Сбросить фильтры</button>' : ''}
+    </div>`;
+    if (!list.length) {
+      return meta + `<div class="empty-state">
+        ${ICON.search}
+        <div class="empty-title">Карточки не нашлись</div>
+        <p class="hint">Попробуй изменить запрос или сбросить фильтры — в колоде ${TICKETS.length} карточек по всем темам и билетам.</p>
+        <button type="button" class="btn btn-soft btn-sm" data-action="cards-reset">Сбросить фильтры</button>
+      </div>`;
+    }
+    const groupsHtml = groupCardsByTopic(list).map(g => `<div class="cards-group">
+      ${cardsGroupHeadHtml(g.topic, g.cards)}
+      <div class="cards-grid">${g.cards.map(cardTileHtml).join('')}</div>
+    </div>`).join('');
+    return meta + groupsHtml;
+  }
+
+  function ticketEntryExtraHtml() {
+    if (ui.cards.ticket === 'all') return '';
+    const g = TICKET_GROUPS.find(x => String(x.ticket) === String(ui.cards.ticket));
+    if (!g) return '';
+    return `<div class="tk-entry-ticket"><button type="button" class="btn btn-primary tk-entry-btn" data-action="ticket-start">${ICON.bolt}<span>Пройти „${escapeHtml(g.base)}“</span></button></div>`;
+  }
+
+  function syncTicketEntry() {
+    if (activeTab !== 'cards' || ui.cards.view !== 'list') return;
+    const entry = document.querySelector('#app .tk-entry');
+    if (!entry) return;
+    const old = entry.querySelector('.tk-entry-ticket');
+    if (old) old.remove();
+    const extra = ticketEntryExtraHtml();
+    if (extra) entry.insertAdjacentHTML('beforeend', extra);
+  }
+
+  function renderCardsList() {
+    const base = getBaseCardFilter();
+    const counts = statusCounts(base);
+    const topicOpts = [`<option value="all">Все темы (${TICKETS.length})</option>`]
+      .concat(TOPICS.map(t => `<option value="${escapeHtml(t.name)}"${ui.cards.topic === t.name ? ' selected' : ''}>${escapeHtml(t.short)} (${t.cards.length})</option>`))
+      .join('');
+    const ticketStartHtml = ticketEntryExtraHtml();
+
+    return `<div class="page">
+      <div class="page-head">
+        <span class="eyebrow">Билеты</span>
+        <h2 class="page-title">Карточки</h2>
+        <p class="page-sub">${TICKETS.length} карточек по реальным скриншотам конспектов разложены по темам и ${TICKET_GROUPS.length} билетам и вопросам: самопроверка, подробный разбор, исправленные ошибки и оригинал.</p>
+      </div>
+
+      <div class="filter-panel">
+        <div class="search-wrap">
+          <span class="search-ico">${ICON.search}</span>
+          <input type="search" id="cardsSearch" class="search-input" placeholder="Поиск по тексту, формулам, терминам…" value="${escapeHtml(ui.cards.query)}" autocomplete="off" enterkeyhint="search" aria-label="Поиск по карточкам">
+          <button type="button" class="search-clear" id="cardsSearchClear" data-action="cards-clear" aria-label="Очистить поиск"${ui.cards.query ? '' : ' hidden'}>${ICON.x}</button>
+        </div>
+        <div class="filter-row">
+          <div class="select-wrap">
+            <select id="cardsTopic" class="select" aria-label="Фильтр по теме">${topicOpts}</select>
+          </div>
+          <div class="select-wrap">
+            <select id="cardsTicket" class="select" aria-label="Фильтр по билету или вопросу">${ticketSelectHtml()}</select>
+          </div>
+        </div>
+        <div class="seg" id="cardsStatusSeg" role="group" aria-label="Фильтр по статусу">${segButtonsHtml(counts)}</div>
+      </div>
+
+      <div class="tk-entry">
+        <div class="tk-entry-row">
+          <button type="button" class="btn btn-soft tk-entry-btn" data-action="ticket-random">${ICON.bolt}<span>Случайный билет</span></button>
+          <button type="button" class="btn btn-soft tk-entry-btn" data-action="tickets-open">${ICON.list}<span>Все билеты и вопросы (${TICKET_GROUPS.length})</span></button>
+        </div>
+        ${ticketStartHtml}
+      </div>
+
+      <div id="cardsResults">${cardsResultsInner()}</div>
+    </div>`;
+  }
+
+  function updateCardsResults() {
+    const base = getBaseCardFilter();
+    const counts = statusCounts(base);
+    const seg = $('#cardsStatusSeg');
+    if (seg) seg.innerHTML = segButtonsHtml(counts);
+    const ticketSel = $('#cardsTicket');
+    if (ticketSel) ticketSel.innerHTML = ticketSelectHtml();
+    const res = $('#cardsResults');
+    if (res) {
+      res.innerHTML = cardsResultsInner();
+      renderMath(res);
+    }
+    const clearBtn = $('#cardsSearchClear');
+    if (clearBtn) clearBtn.hidden = !ui.cards.query;
+  }
+
+  function openCard(file) {
+    const list = getFilteredTickets();
+    const queue = list.map(t => t.file);
+    let pos = queue.indexOf(file);
+    if (pos === -1) {
+      queue.unshift(file);
+      pos = 0;
+    }
+    ui.cards.view = 'study';
+    ui.cards.queue = queue;
+    ui.cards.pos = pos;
+    ui.cards.revealed = false;
+    ui.cards.pass = { know: 0, repeat: 0 };
+    ui.cards.listScroll = window.scrollY || 0;
+    render();
+  }
+
+  function cardBodyHtml(t, revealed) {
+    const traps = Array.isArray(t.lecturer_traps) ? t.lecturer_traps : [];
+    const trapsHtml = traps.map(x => `<li>${inlineMd(x)}</li>`).join('');
+    const trapsBlock = trapsHtml
+      ? `<section class="block"><h3 class="block-label">Что спросит лектор (ловушки):</h3><ol class="traps">${trapsHtml}</ol></section>`
+      : '';
+
+    if (revealed) {
+      const typosText = t.fixed_typos ? String(t.fixed_typos).trim() : '';
+      let typoBlock;
+      if (typosText) {
+        const items = splitOutsideMath(typosText, ';');
+        typoBlock = `<div class="typo-callout">
+          <div class="typo-head"><span class="typo-ico">${ICON.alert}</span><span class="typo-title">Исправлена ошибка конспекта</span></div>
+          ${items.length > 1
+            ? `<ul class="typo-list">${items.map(x => `<li>${inlineMd(x)}</li>`).join('')}</ul>`
+            : `<p class="typo-text">${inlineMd(items[0] || '')}</p>`}
+        </div>`;
+      } else {
+        typoBlock = `<div class="typo-callout is-clean">
+          <div class="typo-head"><span class="typo-ico">${ICON.check}</span><span class="typo-title">Исходник без ошибок</span></div>
+          <p class="typo-text">Опечаток и фактических ошибок в исходном скриншоте не найдено.</p>
+        </div>`;
+      }
+      const shortAnswer = typeof t.short_answer === 'string' ? t.short_answer.trim() : '';
+      const shortAnswerBlock = shortAnswer
+        ? `<section class="short-answer">
+            <h3 class="short-answer-label">Краткий ответ</h3>
+            <p class="short-answer-text">${inlineMd(shortAnswer)}</p>
+          </section>`
+        : '';
+      return `<div class="card-body reveal">
+        ${shortAnswerBlock}
+        <div class="prose">${mdToHtml(notesBody(t))}</div>
+        ${typoBlock}
+        <section class="block">
+          <h3 class="block-label">Суть на пальцах:</h3>
+          <div class="prose">${mdToHtml(t.simple_explanation || '')}</div>
+        </section>
+        ${trapsBlock}
+        <details class="raw-details">
+          <summary>Исходный текст со скрина (OCR)</summary>
+          <div class="prose prose-raw">${mdToHtml(t.text || '')}</div>
+        </details>
+        <div class="reveal-foot"><button type="button" class="link-btn" data-action="card-hide" aria-keyshortcuts="Space Enter">Свернуть разбор и проверить себя ещё раз</button></div>
+      </div>`;
+    }
+    return `<div class="card-body">
+        ${trapsBlock}
+        <button type="button" class="btn btn-primary btn-block" data-action="card-reveal" aria-keyshortcuts="Space Enter">${ICON.eye}<span>Показать разбор</span></button>
+        <p class="hint hint-center">Разбор скрыт. Сначала вспомни ответ, потом открой его и сверься.</p>
+      </div>`;
+  }
+
+  function renderCardStudy() {
+    const queue = ui.cards.queue || [];
+    if (!queue.length) { ui.cards.view = 'list'; return renderCardsList(); }
+    const pos = Math.min(Math.max(0, ui.cards.pos), queue.length - 1);
+    const file = queue[pos];
+    const t = TICKET_BY_FILE.get(file);
+    if (!t) { ui.cards.view = 'list'; return renderCardsList(); }
+    const topic = topicMap.get(t.topic) || ensureTopic(t.topic);
+    const info = cardInfo(t);
+    const title = cardTitleParts(t);
+    const revealed = !!ui.cards.revealed;
+    const counter = (pos + 1) + ' из ' + queue.length;
+    const topicNo = String(Math.min(topicPos(t.topic) + 1, 99)).padStart(2, '0');
+    const bodyHtml = cardBodyHtml(t, revealed);
+
+    return `<div class="page study-wrap">
+      <div class="study-back">
+        <button type="button" class="back-btn" data-action="cards-back">${ICON.arrowLeft}<span>К карточкам</span></button>
+      </div>
+      <div class="study-top">
+        <span class="study-meta"><b>${escapeHtml(ticketNoLabel(info))}</b><i>//</i><span>Карточка ${counter}</span></span>
+        <span class="study-topic">${escapeHtml(topic.short)}</span>
+      </div>
+      <p class="hot-hint"><span><kbd class="kbd">←</kbd><kbd class="kbd">→</kbd> листать</span><span><kbd class="kbd">Space</kbd> разбор</span><span><kbd class="kbd">K</kbd> знаю</span><span><kbd class="kbd">R</kbd> повторить</span><span><kbd class="kbd">Esc</kbd> назад</span></p>
+
+      <article class="card-panel">
+        <span class="tag">[${topicNo} / ${escapeHtml(topic.short)}]</span>
+        <h2 class="card-title">${inlineMd(title.head)}</h2>
+        ${title.rest ? `<p class="card-sub">${inlineMd(title.rest)}</p>` : ''}
+        ${bodyHtml}
+        <div class="card-actions">
+          <button type="button" class="btn btn-ok" data-action="card-know" aria-keyshortcuts="K"><span>Знаю (+${XP.card} XP)</span></button>
+          <button type="button" class="btn btn-warn" data-action="card-repeat" aria-keyshortcuts="R"><span>Повторить</span></button>
+          <button type="button" class="btn btn-mono" data-action="open-image" data-file="${escapeHtml(t.file)}"><span>[ Оригинал скрина ]</span></button>
+        </div>
+      </article>
+
+      <div class="swipe-hint"><span>← Свайп вправо — назад</span><span>Свайп влево — вперёд →</span></div>
+
+      <nav class="card-nav" aria-label="Навигация по карточкам">
+        <button type="button" class="nav-btn" data-action="card-prev" aria-keyshortcuts="ArrowLeft"${pos <= 0 ? ' disabled' : ''}>${ICON.arrowLeft}<span>Предыдущая</span></button>
+        <span class="counter">${counter}</span>
+        <button type="button" class="nav-btn" data-action="card-next" aria-keyshortcuts="ArrowRight"${pos >= queue.length - 1 ? ' disabled' : ''}><span>Следующая</span>${ICON.arrowRight}</button>
+      </nav>
+    </div>`;
+  }
+
+  function renderCardsDone() {
+    const pass = ui.cards.pass || { know: 0, repeat: 0 };
+    const total = pass.know + pass.repeat;
+    return `<div class="page study-wrap">
+      <div class="done-panel panel">
+        <div class="done-ico">${ICON.circleCheck}</div>
+        <h2 class="done-title">Колода пройдена!</h2>
+        <p class="done-sub">${total ? 'Ты разобрал ' + countWord(total, 'карточку', 'карточки', 'карточек') + ' из этой выборки.' : 'В выборке не было карточек.'}</p>
+        <div class="done-stats">
+          <span class="stat-chip">Знаю: <b>${pass.know}</b></span>
+          <span class="stat-chip">Повторить: <b>${pass.repeat}</b></span>
+        </div>
+        <div class="done-actions">
+          <button type="button" class="btn btn-primary" data-action="cards-back">${ICON.list}<span>К списку карточек</span></button>
+          <button type="button" class="btn btn-ghost" data-action="card-restart">${ICON.refresh}<span>Пройти колоду заново</span></button>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  // ---------- Билеты целиком ----------
+
+  let ticketTimerId = null;
+
+  function stopTicketTimer() {
+    if (ticketTimerId) {
+      clearInterval(ticketTimerId);
+      ticketTimerId = null;
+    }
+  }
+
+  function fmtClock(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return (m < 10 ? '0' : '') + m + ':' + (r < 10 ? '0' : '') + r;
+  }
+
+  function ticketGroup(ticket) {
+    const num = Number(ticket);
+    if (!Number.isFinite(num)) return null;
+    return TICKET_GROUPS.find(g => g.ticket === num) || null;
+  }
+
+  function ticketElapsed() {
+    const tr = ui.cards.ticketRun;
+    if (!tr) return 0;
+    if (tr.finished) return tr.seconds || 0;
+    return Math.max(0, Math.floor((Date.now() - tr.startedAt) / 1000));
+  }
+
+  function updateTicketTimerEl() {
+    const el = $('#ticketTimer');
+    if (el) el.textContent = fmtClock(ticketElapsed());
+  }
+
+  function startTicketTimer() {
+    stopTicketTimer();
+    ticketTimerId = setInterval(() => { updateTicketTimerEl(); }, 500);
+    updateTicketTimerEl();
+  }
+
+  function openTicketsList() {
+    stopTicketTimer();
+    ui.cards.view = 'tickets';
+    ui.cards.revealed = false;
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  function startTicket(ticket) {
+    const g = ticketGroup(ticket);
+    if (!g || !g.cards.length) { showToast('Билет не найден'); return; }
+    stopTicketTimer();
+    ui.cards.ticketRun = {
+      ticket: g.ticket,
+      queue: g.cards.map(c => c.file),
+      pos: 0,
+      revealed: false,
+      marks: {},
+      startedAt: Date.now(),
+      seconds: 0,
+      finished: false,
+    };
+    ui.cards.view = 'ticket-study';
+    render();
+    startTicketTimer();
+  }
+
+  function startRandomTicket() {
+    if (!TICKET_GROUPS.length) { showToast('Билеты не найдены'); return; }
+    const g = TICKET_GROUPS[Math.floor(Math.random() * TICKET_GROUPS.length)];
+    startTicket(g.ticket);
+  }
+
+  function ticketGo(delta) {
+    const tr = ui.cards.ticketRun;
+    if (!tr || !tr.queue.length) return;
+    const next = tr.pos + delta;
+    if (next < 0 || next >= tr.queue.length) return;
+    tr.pos = next;
+    tr.revealed = false;
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  function markTicketCard(status) {
+    const tr = ui.cards.ticketRun;
+    if (!tr || tr.finished) return;
+    const file = tr.queue[tr.pos];
+    if (!file) return;
+    state.cards[file] = status;
+    let xpGain = 0;
+    if (status === 'know' && !state.cardXp[file]) {
+      state.cardXp[file] = 1;
+      xpGain = XP.card;
+    }
+    saveState();
+    tr.marks[file] = status;
+    if (xpGain) addXp(xpGain);
+    else updateHeader();
+    if (status === 'know') showToast(xpGain ? `+${xpGain} XP · Карточка изучена` : 'Карточка изучена', xpGain ? 'xp' : 'ok');
+    else showToast('Отмечено: повторить позже');
+    const marked = tr.queue.filter(f => !!tr.marks[f]).length;
+    if (marked >= tr.queue.length) {
+      finishTicket();
+      return;
+    }
+    for (let i = 1; i <= tr.queue.length; i++) {
+      const idx = (tr.pos + i) % tr.queue.length;
+      if (!tr.marks[tr.queue[idx]]) { tr.pos = idx; break; }
+    }
+    tr.revealed = false;
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  function finishTicket() {
+    const tr = ui.cards.ticketRun;
+    if (!tr) return;
+    stopTicketTimer();
+    const total = tr.queue.length;
+    let known = 0;
+    let repeat = 0;
+    for (const f of tr.queue) {
+      const status = tr.marks[f] || state.cards[f] || 'new';
+      if (status === 'know') known++;
+      else if (status === 'repeat') repeat++;
+    }
+    tr.finished = true;
+    tr.seconds = Math.max(0, Math.floor((Date.now() - tr.startedAt) / 1000));
+    const key = String(tr.ticket);
+    const prev = state.ticketRuns[key];
+    state.ticketRuns[key] = {
+      attempts: (prev ? prev.attempts : 0) + 1,
+      bestKnown: Math.max(prev ? prev.bestKnown : 0, known),
+      total,
+      lastSeconds: tr.seconds,
+      lastAt: Date.now(),
+    };
+    saveState();
+    ui.cards.view = 'ticket-done';
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  function renderTicketsList() {
+    const sorted = TICKET_GROUPS.slice().sort((a, b) => a.ticket - b.ticket);
+    const rows = sorted.map(g => {
+      let known = 0;
+      for (const c of g.cards) if (state.cards[c.file] === 'know') known++;
+      const run = state.ticketRuns[String(g.ticket)];
+      const cls = g.kind === 'Вопрос' ? ' is-question' : '';
+      const topicObj = topicMap.get(g.topic) || ensureTopic(g.topic);
+      const runHtml = run
+        ? `<b>${run.bestKnown}/${run.total}</b>лучшее · ${fmtClock(run.lastSeconds)} · попыток ${run.attempts}`
+        : `<b>${known}/${g.cards.length}</b>изучено · не пройден`;
+      return `<button type="button" class="tk-row" data-action="ticket-open" data-ticket="${g.ticket}">
+        <span class="ticket-chip${cls}">${ICON.keep}<span>${escapeHtml(g.base)}</span></span>
+        <span class="tk-row-main">
+          <span class="tk-row-title">${countWord(g.cards.length, 'карточка', 'карточки', 'карточек')}</span>
+          <span class="tk-row-meta"><span>${escapeHtml(topicObj.short)}</span><span>Изучено ${known} из ${g.cards.length}</span>${run ? `<span>результат: ${run.bestKnown}/${run.total}</span><span>время: ${fmtClock(run.lastSeconds)}</span>` : '<span>ещё не пройден</span>'}</span>
+        </span>
+        <span class="tk-row-side">${runHtml}</span>
+      </button>`;
+    }).join('');
+    return `<div class="page">
+      <div class="study-back">
+        <button type="button" class="back-btn" data-action="cards-back">${ICON.arrowLeft}<span>К карточкам</span></button>
+      </div>
+      <div class="page-head">
+        <span class="eyebrow">Билеты</span>
+        <h2 class="page-title">Все билеты и вопросы</h2>
+        <p class="page-sub">${TICKET_GROUPS.length} групп по порядку: от билета 1 до последнего вопроса — пройди билет целиком, отметь карточки и посмотри время и результат.</p>
+      </div>
+      <div class="tk-entry">
+        <div class="tk-entry-row">
+          <button type="button" class="btn btn-soft tk-entry-btn" data-action="ticket-random">${ICON.bolt}<span>Случайный билет</span></button>
+        </div>
+      </div>
+      <div class="tk-list">${rows}</div>
+    </div>`;
+  }
+
+  function renderTicketStudy() {
+    const tr = ui.cards.ticketRun;
+    if (!tr) { ui.cards.view = 'list'; return renderCardsList(); }
+    const g = ticketGroup(tr.ticket);
+    const queue = tr.queue || [];
+    if (!g || !queue.length) { ui.cards.view = 'list'; return renderCardsList(); }
+    const pos = Math.min(Math.max(0, tr.pos), queue.length - 1);
+    const file = queue[pos];
+    const t = TICKET_BY_FILE.get(file);
+    if (!t) { ui.cards.view = 'list'; return renderCardsList(); }
+    const topic = topicMap.get(t.topic) || ensureTopic(t.topic);
+    const title = cardTitleParts(t);
+    const revealed = !!tr.revealed;
+    const topicNo = String(Math.min(topicPos(t.topic) + 1, 99)).padStart(2, '0');
+    const bodyHtml = cardBodyHtml(t, revealed);
+    const counter = 'Часть ' + (pos + 1) + ' из ' + queue.length;
+    return `<div class="page study-wrap">
+      <div class="study-back">
+        <button type="button" class="back-btn" data-action="tickets-open" aria-keyshortcuts="Escape">${ICON.arrowLeft}<span>К билетам</span></button>
+      </div>
+      <div class="study-top">
+        <span class="study-meta"><b>${escapeHtml(g.base)}</b><i>//</i><span>${counter}</span></span>
+        <span class="tk-clock"><span class="tk-timer" id="ticketTimer" aria-label="Время прохождения билета">${fmtClock(ticketElapsed())}</span></span>
+      </div>
+      <p class="hot-hint"><span><kbd class="kbd">←</kbd><kbd class="kbd">→</kbd> листать</span><span><kbd class="kbd">Space</kbd> разбор</span><span><kbd class="kbd">K</kbd> знаю</span><span><kbd class="kbd">R</kbd> повторить</span><span><kbd class="kbd">Esc</kbd> к билетам</span></p>
+
+      <article class="card-panel">
+        <span class="tag">[${topicNo} / ${escapeHtml(topic.short)}]</span>
+        <h2 class="card-title">${inlineMd(title.head)}</h2>
+        ${title.rest ? `<p class="card-sub">${inlineMd(title.rest)}</p>` : ''}
+        ${bodyHtml}
+        <div class="card-actions">
+          <button type="button" class="btn btn-ok" data-action="ticket-know" aria-keyshortcuts="K"><span>Знаю (+${XP.card} XP)</span></button>
+          <button type="button" class="btn btn-warn" data-action="ticket-repeat" aria-keyshortcuts="R"><span>Повторить</span></button>
+          <button type="button" class="btn btn-mono" data-action="open-image" data-file="${escapeHtml(t.file)}"><span>[ Оригинал скрина ]</span></button>
+        </div>
+        <div class="tk-finish-row">
+          <button type="button" class="btn btn-ghost btn-block" data-action="ticket-finish">${ICON.check}<span>Завершить билет</span></button>
+        </div>
+      </article>
+
+      <div class="swipe-hint"><span>← Свайп вправо — назад</span><span>Свайп влево — вперёд →</span></div>
+
+      <nav class="card-nav" aria-label="Навигация по билету">
+        <button type="button" class="nav-btn" data-action="ticket-prev" aria-keyshortcuts="ArrowLeft"${pos <= 0 ? ' disabled' : ''}>${ICON.arrowLeft}<span>Назад</span></button>
+        <span class="counter">${pos + 1} / ${queue.length}</span>
+        <button type="button" class="nav-btn" data-action="ticket-next" aria-keyshortcuts="ArrowRight"${pos >= queue.length - 1 ? ' disabled' : ''}><span>Вперёд</span>${ICON.arrowRight}</button>
+      </nav>
+    </div>`;
+  }
+
+  function renderTicketDone() {
+    const tr = ui.cards.ticketRun;
+    if (!tr) { ui.cards.view = 'list'; return renderCardsList(); }
+    const g = ticketGroup(tr.ticket);
+    const total = tr.queue ? tr.queue.length : 0;
+    let known = 0;
+    let repeat = 0;
+    const rows = (tr.queue || []).map(file => {
+      const t = TICKET_BY_FILE.get(file);
+      if (!t) return '';
+      const status = tr.marks[file] || state.cards[file] || 'new';
+      if (status === 'know') known++;
+      else if (status === 'repeat') repeat++;
+      const label = status === 'know' ? 'Изучено' : (status === 'repeat' ? 'На повторение' : 'Новое');
+      return `<div class="tk-done-row">
+        <span class="tk-done-row-title">${inlineMd(cardTitleParts(t).head)}</span>
+        <span class="status-badge is-${status}">${label}</span>
+      </div>`;
+    }).join('');
+    return `<div class="page study-wrap">
+      <div class="done-panel panel">
+        <div class="done-ico">${ICON.circleCheck}</div>
+        <h2 class="done-title">${escapeHtml(g ? g.base : 'Билет')} пройден!</h2>
+        <p class="done-sub">Время прохождения: <b>${fmtClock(tr.seconds)}</b></p>
+        <div class="done-stats">
+          <span class="stat-chip">Знаю: <b>${known}</b></span>
+          <span class="stat-chip">Повторить: <b>${repeat}</b></span>
+          <span class="stat-chip">Всего: <b>${total}</b></span>
+          <span class="stat-chip">Время: <b>${fmtClock(tr.seconds)}</b></span>
+        </div>
+        <div class="tk-done-list">${rows}</div>
+        <div class="done-actions">
+          <button type="button" class="btn btn-primary" data-action="ticket-random">${ICON.refresh}<span>Ещё случайный билет</span></button>
+          <button type="button" class="btn btn-ghost" data-action="tickets-open">${ICON.list}<span>К списку билетов</span></button>
+          <button type="button" class="btn btn-ghost" data-action="cards-back">${ICON.cards}<span>К карточкам</span></button>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function renderCards() {
+    if (ui.cards.view === 'study') return renderCardStudy();
+    if (ui.cards.view === 'done') return renderCardsDone();
+    if (ui.cards.view === 'tickets') return renderTicketsList();
+    if (ui.cards.view === 'ticket-study') return renderTicketStudy();
+    if (ui.cards.view === 'ticket-done') return renderTicketDone();
+    return renderCardsList();
+  }
+
+  function markCurrentCard(status) {
+    const queue = ui.cards.queue || [];
+    const pos = ui.cards.pos;
+    const file = queue[pos];
+    if (!file) return;
+    state.cards[file] = status;
+    let xpGain = 0;
+    if (status === 'know' && !state.cardXp[file]) {
+      state.cardXp[file] = 1;
+      xpGain = XP.card;
+    }
+    saveState();
+    if (status === 'know') ui.cards.pass.know++;
+    else ui.cards.pass.repeat++;
+    if (xpGain) addXp(xpGain);
+    else updateHeader();
+    if (status === 'know') showToast(xpGain ? `+${xpGain} XP · Карточка изучена` : 'Карточка изучена', xpGain ? 'xp' : 'ok');
+    else showToast('Отмечено: повторить позже');
+    ui.cards.pos = pos + 1;
+    ui.cards.revealed = false;
+    if (ui.cards.pos >= queue.length) ui.cards.view = 'done';
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  function goCard(delta) {
+    const queue = ui.cards.queue || [];
+    const next = ui.cards.pos + delta;
+    if (next < 0 || next >= queue.length) return;
+    ui.cards.pos = next;
+    ui.cards.revealed = false;
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  // ======================================================================
+  // 8. Вкладка «Квизы»
+  // ======================================================================
+
+  function prepareQuizQuestion(q) {
+    const opts = Array.isArray(q.options) ? q.options : [];
+    const order = shuffle(opts.map((_, i) => i));
+    return {
+      id: q.id,
+      key: q.key || ('q:' + q.id),
+      topic: q.topic,
+      question: q.question,
+      options: order.map(i => opts[i]),
+      correct: Math.max(0, order.indexOf(q.correct_index)),
+      explanation: q.explanation || '',
+    };
+  }
+
+  function mistakeRef(key) {
+    if (typeof key !== 'string') return null;
+    const pos = key.indexOf(':');
+    if (pos < 1) return null;
+    const kind = key.slice(0, pos);
+    const raw = key.slice(pos + 1);
+    if (kind === 'q') {
+      const item = QUIZZES.find(x => String(x.id) === raw);
+      if (!item) return null;
+      return { key, kind, type: 'Квиз', topic: item.topic, text: item.question, source: item };
+    }
+    const idx = Number(raw);
+    if (!Number.isInteger(idx) || idx < 0) return null;
+    if (kind === 's') {
+      const item = DRILL_SPOT[idx];
+      if (!item) return null;
+      return { key, kind, type: 'Найди ошибку', topic: item.topic, text: item.broken_statement, source: item };
+    }
+    if (kind === 'b') {
+      const item = DRILL_BLITZ[idx];
+      if (!item) return null;
+      return { key, kind, type: 'Блиц', topic: item.topic, text: item.statement, source: item };
+    }
+    if (kind === 'm') {
+      const item = DRILL_MATCH[idx];
+      if (!item) return null;
+      return { key, kind, type: 'Пары', topic: item.topic, text: item.left + ' → ' + item.right, source: item };
+    }
+    return null;
+  }
+
+  function activeMistakeList() {
+    const out = [];
+    const items = state.items || {};
+    for (const key of Object.keys(items)) {
+      const it = items[key];
+      if (!it || !(it.w > 0) || !(it.c < 2)) continue;
+      const ref = mistakeRef(key);
+      if (!ref) continue;
+      out.push(Object.assign({ w: it.w, r: it.r, c: it.c, t: it.t || 0 }, ref));
+    }
+    return out;
+  }
+
+  function buildMistakeQuestions() {
+    return activeMistakeList().filter(m => m.kind === 'q' || m.kind === 's' || m.kind === 'b');
+  }
+
+  function startMistakesQuiz() {
+    const pool = buildMistakeQuestions();
+    if (!pool.length) { showToast('Активных ошибок для проработки нет', 'ok'); return; }
+    const picked = sample(pool, Math.min(15, pool.length));
+    const questions = picked.map(m => {
+      if (m.kind === 'q') {
+        const q = prepareQuizQuestion(m.source);
+        q.key = m.key;
+        return q;
+      }
+      if (m.kind === 's') {
+        const d = m.source;
+        const opts = Array.isArray(d.options) ? d.options : [];
+        const order = shuffle(opts.map((_, i) => i));
+        return {
+          id: 's:' + m.key.slice(2),
+          key: m.key,
+          topic: d.topic,
+          question: '**Найди ошибку в утверждении:** ' + d.broken_statement,
+          options: order.map(i => opts[i]),
+          correct: Math.max(0, order.indexOf(d.correct_index)),
+          explanation: d.explanation || '',
+        };
+      }
+      const d = m.source;
+      return {
+        id: 'b:' + m.key.slice(2),
+        key: m.key,
+        topic: d.topic,
+        question: d.statement,
+        options: ['Верно', 'Неверно'],
+        correct: d.is_true ? 0 : 1,
+        explanation: d.explanation || '',
+      };
+    });
+    ui.quizzes.view = 'play';
+    ui.quizzes.run = { mode: 'mistakes', topic: 'mistakes' };
+    ui.quizzes.session = { questions, idx: 0, correct: 0, answered: false, selected: null, xpEarned: 0 };
+    goTab('quizzes');
+  }
+
+  function startQuiz(mode, topicName) {
+    let list;
+    if (mode === 'mix') {
+      if (!QUIZZES.length) { showToast('Вопросы не найдены'); return; }
+      list = sample(QUIZZES, Math.min(EXAM_MIX_SIZE, QUIZZES.length)).map(prepareQuizQuestion);
+    } else {
+      const topic = topicMap.get(topicName);
+      if (!topic || !topic.questions.length) { showToast('Для этой темы пока нет вопросов'); return; }
+      list = shuffle(topic.questions).map(prepareQuizQuestion);
+    }
+    ui.quizzes.view = 'play';
+    ui.quizzes.run = { mode: mode === 'mix' ? 'mix' : 'topic', topic: mode === 'mix' ? 'mix' : topicName };
+    ui.quizzes.session = { questions: list, idx: 0, correct: 0, answered: false, selected: null, xpEarned: 0 };
+    goTab('quizzes');
+  }
+
+  function quizHome() {
+    ui.quizzes.view = 'home';
+    ui.quizzes.session = null;
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  function exitQuiz() {
+    const sess = ui.quizzes.session;
+    if (sess && (sess.idx > 0 || sess.answered)) {
+      if (!window.confirm('Прервать квиз? Результат этой попытки не будет сохранён.')) return;
+    }
+    quizHome();
+  }
+
+  function answerQuiz(optIdx) {
+    const sess = ui.quizzes.session;
+    if (!sess || sess.answered) return;
+    const q = sess.questions[sess.idx];
+    if (!q || optIdx < 0 || optIdx >= q.options.length) return;
+    sess.answered = true;
+    sess.selected = optIdx;
+    const correct = optIdx === q.correct;
+    if (q.key) recordItemResult(q.key, correct);
+    if (correct) {
+      sess.correct++;
+      const gain = ui.quizzes.run.mode === 'mix' ? XP.exam : XP.quiz;
+      sess.xpEarned += gain;
+      recordAnswer(true);
+      addXp(gain);
+    } else {
+      recordAnswer(false);
+      updateHeader();
+    }
+    render({ keepScroll: true });
+  }
+
+  function nextQuizQuestion() {
+    const sess = ui.quizzes.session;
+    if (!sess || !sess.answered) return;
+    if (sess.idx + 1 < sess.questions.length) {
+      sess.idx++;
+      sess.answered = false;
+      sess.selected = null;
+      render();
+      window.scrollTo(0, 0);
+    } else {
+      finishQuiz();
+    }
+  }
+
+  function finishQuiz() {
+    const sess = ui.quizzes.session;
+    const run = ui.quizzes.run;
+    if (!sess || !run) return;
+    const total = sess.questions.length;
+    const correct = sess.correct;
+    const scorePct = pct(correct, total);
+    let isRecord = false;
+    if (run.mode === 'mix') {
+      const prev = state.examBest;
+      isRecord = !prev || scorePct > prev.pct;
+      state.examBest = {
+        pct: isRecord ? scorePct : prev.pct,
+        correct: isRecord ? correct : prev.correct,
+        total: isRecord ? total : prev.total,
+        attempts: (prev ? prev.attempts : 0) + 1,
+      };
+    } else if (run.mode === 'mistakes') {
+      isRecord = false;
+    } else {
+      const name = run.topic;
+      const prev = state.quizBest[name];
+      isRecord = !prev || scorePct > prev.pct;
+      state.quizBest[name] = {
+        pct: isRecord ? scorePct : prev.pct,
+        correct: isRecord ? correct : prev.correct,
+        total: isRecord ? total : prev.total,
+        attempts: (prev ? prev.attempts : 0) + 1,
+      };
+    }
+    saveState();
+    const finishedRun = Object.assign({}, run, {
+      lastPct: scorePct,
+      lastCorrect: correct,
+      lastTotal: total,
+      isRecord,
+      xpEarned: sess.xpEarned,
+    });
+    if (run.mode === 'mistakes') finishedRun.lastMistakesLeft = buildMistakeQuestions().length;
+    ui.quizzes.run = finishedRun;
+    ui.quizzes.view = 'result';
+    updateHeader();
+    render();
+    window.scrollTo(0, 0);
+    if (isRecord && scorePct > 0) showToast('Новый рекорд: ' + scorePct + '%', 'ok');
+  }
+
+  function renderQuizHome() {
+    const totalQ = QUIZZES.length;
+    const exam = state.examBest;
+    const rows = TOPICS.map(t => {
+      const qCount = t.questions.length;
+      const best = state.quizBest[t.name];
+      const bestPct = best ? best.pct : 0;
+      const badgeCls = best ? (best.pct >= 80 ? ' has-score is-great' : ' has-score') : '';
+      const badgeHtml = best
+        ? `<span class="quiz-score-badge${badgeCls}"><b>${best.pct}%</b><span>лучший</span></span>`
+        : `<span class="quiz-score-badge"><b>—</b><span>нет</span></span>`;
+      return `<button type="button" class="quiz-row" data-action="start-quiz" data-topic="${escapeHtml(t.name)}">
+        ${topicBadge(t)}
+        <span class="quiz-row-main">
+          <span class="quiz-row-title">${escapeHtml(t.name)}</span>
+          <span class="quiz-row-meta">
+            <span>${qCount ? countWord(qCount, 'вопрос', 'вопроса', 'вопросов') : 'нет вопросов'}</span>
+            ${qCount ? `<span class="quiz-mini-bar"><i style="width:${bestPct}%"></i></span>` : ''}
+            <span>${best ? 'попыток: ' + best.attempts : 'не пройден'}</span>
+          </span>
+        </span>
+        ${badgeHtml}
+      </button>`;
+    }).join('');
+
+    return `<div class="page">
+      <div class="page-head">
+        <span class="eyebrow">Проверка</span>
+        <h2 class="page-title">Квизы</h2>
+        <p class="page-sub">${countWord(totalQ, 'вопрос', 'вопроса', 'вопросов')} по ${TOPICS.length} темам. Мгновенная проверка, разбор каждого ответа и лучший результат по каждой теме.</p>
+      </div>
+
+      <div class="hero-quiz">
+        <span class="eyebrow">Экзаменационный режим</span>
+        <h3 class="hero-quiz-title">Экзаменационный микс</h3>
+        <p class="hero-quiz-text">${EXAM_MIX_SIZE} случайных вопросов по всему курсу без привязки к теме — проверь себя перед экзаменом.</p>
+        <div class="hero-quiz-row">
+          <button type="button" class="btn" data-action="start-quiz" data-topic="mix">${ICON.bolt}<span>Начать микс</span></button>
+          <span class="hero-quiz-best">${exam ? 'Лучший результат: ' + exam.pct + '%' : 'Ещё не проходил'}</span>
+        </div>
+      </div>
+
+      <div class="section-head"><h3 class="section-title">По разделам</h3></div>
+      <div class="quiz-list">${rows}</div>
+    </div>`;
+  }
+
+  function renderQuizPlay() {
+    const sess = ui.quizzes.session;
+    const run = ui.quizzes.run;
+    if (!sess || !run) { ui.quizzes.view = 'home'; return renderQuizHome(); }
+    const q = sess.questions[sess.idx];
+    const total = sess.questions.length;
+    const isMix = run.mode === 'mix';
+    const isMistakes = run.mode === 'mistakes';
+    const topic = topicMap.get(q.topic) || ensureTopic(q.topic);
+    const answered = !!sess.answered;
+    const chosen = sess.selected;
+    const isCorrect = answered && chosen === q.correct;
+    const keys = ['А', 'Б', 'В', 'Г', 'Д', 'Е'];
+    const optsHtml = q.options.map((opt, i) => {
+      let cls = 'opt';
+      if (answered) {
+        if (i === q.correct) cls += ' is-correct';
+        else if (i === chosen) cls += ' is-wrong';
+        else cls += ' is-dim';
+      }
+      return `<button type="button" class="${cls}" data-action="quiz-answer" data-opt="${i}" aria-keyshortcuts="${i + 1}"${answered ? ' disabled' : ''}>
+        <span class="opt-key">${keys[i] || (i + 1)}</span>
+        <span class="opt-text">${inlineMd(opt)}</span>
+      </button>`;
+    }).join('');
+
+    let feedbackHtml = '';
+    if (answered) {
+      const gain = isMix ? XP.exam : XP.quiz;
+      feedbackHtml = `<div class="feedback ${isCorrect ? 'is-ok' : 'is-bad'}">
+        <div class="feedback-head">
+          ${isCorrect ? ICON.circleCheck : ICON.circleX}
+          <span>${isCorrect ? 'Верно!' : 'Неверно'}</span>
+          ${isCorrect ? `<span class="feedback-xp">+${gain} XP</span>` : ''}
+        </div>
+        <div class="feedback-exp"><strong>Разбор:</strong> ${inlineMd(q.explanation)}</div>
+      </div>
+      <div class="next-row">
+        <button type="button" class="btn btn-primary btn-block" data-action="quiz-next" aria-keyshortcuts="Enter Space">
+          <span>${sess.idx + 1 >= total ? 'Показать результат' : 'Следующий вопрос'}</span>${ICON.arrowRight}
+        </button>
+      </div>`;
+    }
+
+    const answeredCount = sess.idx + (answered ? 1 : 0);
+    const barPct = Math.round((answeredCount / total) * 100);
+    const streak = state.streak.current;
+
+    return `<div class="page play-wrap">
+      <div class="play-top">
+        <button type="button" class="back-btn" data-action="quiz-exit" aria-keyshortcuts="Escape">${ICON.x}<span>Выйти</span></button>
+        <span class="play-top-mid">${isMix ? 'Экзаменационный микс' : (isMistakes ? 'Работа над ошибками' : escapeHtml(topic.short))}</span>
+        <span class="streak-chip${streak >= 3 ? ' is-hot' : ''}" title="Серия правильных ответов">${ICON.flame}<span>${streak}</span></span>
+      </div>
+      <div class="progress-line"><i style="width:${barPct}%"></i></div>
+      <div class="play-meta">
+        <span class="eyebrow">Вопрос ${sess.idx + 1} из ${total}</span>
+        <span class="hint">Верно: <b>${sess.correct}</b> из ${answeredCount}</span>
+      </div>
+      <p class="hot-hint"><span><kbd class="kbd">1</kbd>–<kbd class="kbd">4</kbd> ответ</span><span><kbd class="kbd">Enter</kbd> дальше</span><span><kbd class="kbd">Esc</kbd> выход</span></p>
+      <article class="panel question-card">
+        ${run.mode !== 'topic' ? `<div class="q-topic">${topicChip(topic)}</div>` : ''}
+        <div class="q-text prose">${inlineMd(q.question)}</div>
+        <div class="options">${optsHtml}</div>
+        ${feedbackHtml}
+      </article>
+    </div>`;
+  }
+
+  function renderQuizResult() {
+    const run = ui.quizzes.run;
+    if (!run || run.lastPct == null) { ui.quizzes.view = 'home'; return renderQuizHome(); }
+    const isMix = run.mode === 'mix';
+    const isMistakes = run.mode === 'mistakes';
+    const topic = (isMix || isMistakes) ? null : topicMap.get(run.topic);
+    const best = isMix ? state.examBest : (isMistakes ? null : state.quizBest[run.topic]);
+    const left = run.lastMistakesLeft == null ? 0 : run.lastMistakesLeft;
+    const recordHtml = isMistakes
+      ? `<p class="result-sub">Осталось в работе над ошибками: <b>${left}</b></p>`
+      : ((run.isRecord && run.lastPct > 0)
+        ? `<span class="record-badge">${ICON.medal}<span>Новый рекорд!</span></span>`
+        : `<span class="record-badge is-silver">Лучший результат: ${best ? best.pct : run.lastPct}% · попыток: ${best ? best.attempts : 1}</span>`);
+    const titleHtml = isMistakes ? 'Работа над ошибками' : (isMix ? 'Экзаменационный микс пройден!' : 'Квиз завершён!');
+    const subHtml = isMistakes
+      ? 'Повторение активных ошибок из квизов и тренажёров'
+      : (isMix ? 'Случайные вопросы по всему курсу' : escapeHtml(topic ? topic.name : ''));
+    const actionsHtml = isMistakes
+      ? `<button type="button" class="btn btn-primary" data-action="quiz-retry">${ICON.refresh}<span>Повторить ещё</span></button>
+         <button type="button" class="btn btn-ghost" data-action="quiz-to-progress">${ICON.list}<span>К прогрессу</span></button>`
+      : `<button type="button" class="btn btn-primary" data-action="quiz-retry">${ICON.refresh}<span>Пройти ещё раз</span></button>
+         <button type="button" class="btn btn-ghost" data-action="quiz-home">${ICON.list}<span>К списку квизов</span></button>`;
+
+    return `<div class="page play-wrap">
+      <div class="result-panel panel">
+        <div class="result-ring" style="--p:${run.lastPct}%">
+          <div class="result-ring-inner">
+            <span class="result-pct">${run.lastPct}%</span>
+            <span class="result-label">результат</span>
+          </div>
+        </div>
+        <h2 class="result-title">${titleHtml}</h2>
+        <p class="result-sub">${subHtml}</p>
+        <p class="result-sub"><b>${run.lastCorrect} из ${run.lastTotal}</b> верно · заработано <b>+${run.xpEarned} XP</b></p>
+        ${recordHtml}
+        <div class="result-actions">${actionsHtml}</div>
+      </div>
+    </div>`;
+  }
+
+  function renderQuizzes() {
+    if (ui.quizzes.view === 'play' && ui.quizzes.session) return renderQuizPlay();
+    if (ui.quizzes.view === 'result' && ui.quizzes.run) return renderQuizResult();
+    return renderQuizHome();
+  }
+
+  // ======================================================================
+  // 9. Вкладка «Тренажёры»
+  // ======================================================================
+
+  function startDrill(mode) {
+    ui.drills.result = null;
+    if (mode === 'match') {
+      if (!DRILL_MATCH.length) { showToast('Пары для тренажёра не найдены'); return; }
+      ui.drills.mode = 'match';
+      ui.drills.view = 'play';
+      ui.drills.session = null;
+      ui.drills.match = createMatchState();
+      goTab('drills');
+      return;
+    }
+    const bank = mode === 'spot' ? DRILL_SPOT : (mode === 'blitz' ? DRILL_BLITZ : []);
+    if (!bank.length) { showToast('Вопросы тренажёра не найдены'); return; }
+    const picked = sample(bank.map((d, i) => ({ d, i })), Math.min(DRILL_ROUND_SIZE, bank.length));
+    let questions;
+    if (mode === 'spot') {
+      questions = picked.map(p => {
+        const d = p.d;
+        const opts = Array.isArray(d.options) ? d.options : [];
+        const order = shuffle(opts.map((_, i) => i));
+        return {
+          topic: d.topic,
+          statement: d.broken_statement,
+          options: order.map(i => opts[i]),
+          correct: Math.max(0, order.indexOf(d.correct_index)),
+          explanation: d.explanation || '',
+          _idx: p.i,
+        };
+      });
+    } else {
+      questions = picked.map(p => ({
+        topic: p.d.topic,
+        statement: p.d.statement,
+        isTrue: !!p.d.is_true,
+        explanation: p.d.explanation || '',
+        _idx: p.i,
+      }));
+    }
+    ui.drills.mode = mode;
+    ui.drills.view = 'play';
+    ui.drills.session = { questions, idx: 0, correct: 0, answered: false, selected: null, xpEarned: 0 };
+    ui.drills.match = null;
+    goTab('drills');
+  }
+
+  function drillsHome() {
+    ui.drills.view = 'hub';
+    ui.drills.mode = null;
+    ui.drills.session = null;
+    ui.drills.match = null;
+    ui.drills.result = null;
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  function exitDrill() {
+    const sess = ui.drills.session;
+    if (ui.drills.mode !== 'match' && sess && (sess.idx > 0 || sess.answered)) {
+      if (!window.confirm('Прервать раунд? Текущая серия вопросов не завершится.')) return;
+    }
+    drillsHome();
+  }
+
+  function answerDrill(value) {
+    const mode = ui.drills.mode;
+    const sess = ui.drills.session;
+    if (!sess || sess.answered) return;
+    const q = sess.questions[sess.idx];
+    if (!q) return;
+    let correct;
+    if (mode === 'spot') {
+      const idx = Number(value);
+      if (!Number.isFinite(idx) || idx < 0 || idx >= q.options.length) return;
+      sess.selected = idx;
+      correct = idx === q.correct;
+    } else {
+      sess.selected = value === 1 || value === '1' || value === true;
+      correct = sess.selected === q.isTrue;
+    }
+    sess.answered = true;
+    if (q._idx != null) recordItemResult((mode === 'spot' ? 's:' : 'b:') + q._idx, correct);
+    if (correct) {
+      sess.correct++;
+      sess.xpEarned += XP.drill;
+    }
+    const streakNow = recordAnswer(correct);
+    if (state.drills[mode] && typeof state.drills[mode].answered === 'number') {
+      state.drills[mode].answered++;
+      if (correct) state.drills[mode].correct++;
+    }
+    saveState();
+    if (correct) addXp(XP.drill);
+    else updateHeader();
+    if (correct && streakNow > 0 && streakNow % 5 === 0) showToast(`Серия ${streakNow} подряд! Так держать`, 'ok');
+    render({ keepScroll: true });
+  }
+
+  function nextDrillQuestion() {
+    const sess = ui.drills.session;
+    if (!sess || !sess.answered) return;
+    if (sess.idx + 1 < sess.questions.length) {
+      sess.idx++;
+      sess.answered = false;
+      sess.selected = null;
+      render();
+      window.scrollTo(0, 0);
+    } else {
+      ui.drills.result = {
+        mode: ui.drills.mode,
+        total: sess.questions.length,
+        correct: sess.correct,
+        xpEarned: sess.xpEarned,
+      };
+      ui.drills.view = 'result';
+      render();
+      window.scrollTo(0, 0);
+    }
+  }
+
+  function renderDrillsHub() {
+    const d = state.drills;
+    const streak = state.streak.current;
+    const best = state.streak.best;
+    const roundSize = Math.min(DRILL_ROUND_SIZE, Math.max(DRILL_SPOT.length, DRILL_BLITZ.length));
+    return `<div class="page">
+      <div class="page-head">
+        <span class="eyebrow">Практика</span>
+        <h2 class="page-title">Тренажёры</h2>
+        <p class="page-sub">Три режима, чтобы определения и формулы отскакивали от зубов. За каждый верный ответ — XP и серия.</p>
+      </div>
+
+      <div class="streak-banner">
+        <span class="streak-flame">${ICON.flame}</span>
+        <div class="streak-info">
+          <div class="eyebrow">Серия правильных ответов</div>
+          <div class="streak-num">${streak}<span>подряд</span></div>
+        </div>
+        <div class="streak-best">рекорд<b>${best}</b></div>
+      </div>
+
+      <div class="drill-cards">
+        <article class="drill-card">
+          <div class="drill-card-head">
+            <span class="drill-ico">${ICON.alert}</span>
+            <div>
+              <h3 class="drill-title">Найди косяк в конспекте</h3>
+              <p class="drill-desc">В утверждении спрятана ошибка. Выбери, что именно не так и как это исправить.</p>
+            </div>
+          </div>
+          <div class="drill-stats">
+            <span class="stat-chip">Решено: <b>${d.spot.answered}</b></span>
+            <span class="stat-chip">Точность: <b>${d.spot.answered ? pct(d.spot.correct, d.spot.answered) + '%' : '—'}</b></span>
+            <span class="stat-chip">Раунд: <b>${Math.min(DRILL_ROUND_SIZE, DRILL_SPOT.length)}</b></span>
+          </div>
+          <button type="button" class="btn btn-primary" data-action="start-drill" data-mode="spot">${ICON.bolt}<span>Начать раунд</span></button>
+        </article>
+
+        <article class="drill-card">
+          <div class="drill-card-head">
+            <span class="drill-ico">${ICON.bolt}</span>
+            <div>
+              <h3 class="drill-title">Блиц от лектора: Верно / Неверно</h3>
+              <p class="drill-desc">Лектор читает утверждение. Быстро реши: правда или ложь, и получи разбор.</p>
+            </div>
+          </div>
+          <div class="drill-stats">
+            <span class="stat-chip">Решено: <b>${d.blitz.answered}</b></span>
+            <span class="stat-chip">Точность: <b>${d.blitz.answered ? pct(d.blitz.correct, d.blitz.answered) + '%' : '—'}</b></span>
+            <span class="stat-chip">Раунд: <b>${Math.min(DRILL_ROUND_SIZE, DRILL_BLITZ.length)}</b></span>
+          </div>
+          <button type="button" class="btn btn-primary" data-action="start-drill" data-mode="blitz">${ICON.bolt}<span>Начать раунд</span></button>
+        </article>
+
+        <article class="drill-card">
+          <div class="drill-card-head">
+            <span class="drill-ico">${ICON.link}</span>
+            <div>
+              <h3 class="drill-title">Формулы и сдвиги</h3>
+              <p class="drill-desc">Собери пары «смысл ↔ формула» пачками по ${MATCH_BATCH_SIZE} пар. Ошибся — серия сгорает.</p>
+            </div>
+          </div>
+          <div class="drill-stats">
+            <span class="stat-chip">Пар собрано: <b>${d.match.matched}</b></span>
+            <span class="stat-chip">Ошибок: <b>${d.match.mistakes}</b></span>
+            <span class="stat-chip">Точность: <b>${(d.match.matched + d.match.mistakes) ? pct(d.match.matched, d.match.matched + d.match.mistakes) + '%' : '—'}</b></span>
+            <span class="stat-chip">Пачек: <b>${d.match.batches}</b></span>
+          </div>
+          <button type="button" class="btn btn-primary" data-action="start-drill" data-mode="match">${ICON.bolt}<span>Собрать пачку</span></button>
+        </article>
+      </div>
+    </div>`;
+  }
+
+  function renderDrillPlay() {
+    const mode = ui.drills.mode;
+    const sess = ui.drills.session;
+    if (!sess) { ui.drills.view = 'hub'; return renderDrillsHub(); }
+    const q = sess.questions[sess.idx];
+    const total = sess.questions.length;
+    const topic = q.topic && topicMap.get(q.topic) ? topicMap.get(q.topic) : null;
+    const answered = !!sess.answered;
+    const streak = state.streak.current;
+    const modeTitle = mode === 'spot' ? 'Найди косяк в конспекте' : 'Блиц от лектора: Верно / Неверно';
+    let bodyHtml = '';
+    let correct = false;
+
+    if (mode === 'spot') {
+      correct = answered && sess.selected === q.correct;
+      const keys = ['А', 'Б', 'В', 'Г', 'Д'];
+      const optsHtml = q.options.map((opt, i) => {
+        let cls = 'opt';
+        if (answered) {
+          if (i === q.correct) cls += ' is-correct';
+          else if (i === sess.selected) cls += ' is-wrong';
+          else cls += ' is-dim';
+        }
+        return `<button type="button" class="${cls}" data-action="drill-answer" data-opt="${i}" aria-keyshortcuts="${i + 1}"${answered ? ' disabled' : ''}>
+          <span class="opt-key">${keys[i] || (i + 1)}</span>
+          <span class="opt-text">${inlineMd(opt)}</span>
+        </button>`;
+      }).join('');
+      bodyHtml = `<div class="broken-quote">${inlineMd(q.statement)}</div>
+        <p class="hint" style="margin-bottom:10px">Что здесь не так? Выбери верное исправление:</p>
+        <div class="options">${optsHtml}</div>`;
+    } else {
+      const sel = sess.selected;
+      correct = answered && sel === q.isTrue;
+      let trueCls = 'blitz-btn is-true';
+      let falseCls = 'blitz-btn is-false';
+      if (answered) {
+        if (q.isTrue) trueCls += ' is-correct';
+        else if (sel === true) trueCls += ' is-wrong';
+        else trueCls += ' is-dim';
+        if (!q.isTrue) falseCls += ' is-correct';
+        else if (sel === false) falseCls += ' is-wrong';
+        else falseCls += ' is-dim';
+      }
+      bodyHtml = `<div class="blitz-statement prose">${inlineMd(q.statement)}</div>
+        <p class="hint" style="margin-bottom:10px">Лектор утверждает. Это правда или ложь?</p>
+        <div class="blitz-options">
+          <button type="button" class="${trueCls}" data-action="drill-answer" data-val="1" aria-keyshortcuts="1"${answered ? ' disabled' : ''}>${ICON.thumbUp}<span>Верно</span></button>
+          <button type="button" class="${falseCls}" data-action="drill-answer" data-val="0" aria-keyshortcuts="2"${answered ? ' disabled' : ''}>${ICON.thumbDown}<span>Неверно</span></button>
+        </div>`;
+    }
+
+    let feedbackHtml = '';
+    if (answered) {
+      const verdict = mode === 'blitz' ? (q.isTrue ? 'Утверждение верное' : 'Утверждение неверное') : '';
+      feedbackHtml = `<div class="feedback ${correct ? 'is-ok' : 'is-bad'}">
+        <div class="feedback-head">
+          ${correct ? ICON.circleCheck : ICON.circleX}
+          <span>${correct ? 'Верно!' : 'Неверно'}</span>
+          ${correct ? `<span class="feedback-xp">+${XP.drill} XP</span>` : ''}
+        </div>
+        ${verdict ? `<p class="hint" style="margin-bottom:5px;font-weight:700">${verdict}</p>` : ''}
+        <div class="feedback-exp"><strong>Разбор:</strong> ${inlineMd(q.explanation)}</div>
+      </div>
+      <div class="next-row">
+        <button type="button" class="btn btn-primary btn-block" data-action="drill-next" aria-keyshortcuts="Enter Space">
+          <span>${sess.idx + 1 >= total ? 'Показать результат' : 'Дальше'}</span>${ICON.arrowRight}
+        </button>
+      </div>`;
+    }
+
+    const answeredCount = sess.idx + (answered ? 1 : 0);
+    const barPct = Math.round((answeredCount / total) * 100);
+    const hotHint = mode === 'spot'
+      ? `<span><kbd class="kbd">1</kbd>–<kbd class="kbd">3</kbd> ответ</span><span><kbd class="kbd">Enter</kbd> дальше</span><span><kbd class="kbd">Esc</kbd> выход</span>`
+      : `<span><kbd class="kbd">1</kbd> верно</span><span><kbd class="kbd">2</kbd> неверно</span><span><kbd class="kbd">Enter</kbd> дальше</span><span><kbd class="kbd">Esc</kbd> выход</span>`;
+
+    return `<div class="page play-wrap">
+      <div class="study-top">
+        <button type="button" class="back-btn" data-action="drill-exit" aria-keyshortcuts="Escape">${ICON.arrowLeft}<span>Тренажёры</span></button>
+        <span class="counter">${sess.idx + 1} / ${total}</span>
+      </div>
+      <div class="progress-line"><i style="width:${barPct}%"></i></div>
+      <div class="play-meta">
+        <span class="eyebrow">${modeTitle}</span>
+        <span class="streak-chip${streak >= 3 ? ' is-hot' : ''}">${ICON.flame}<span>Серия: ${streak}</span></span>
+      </div>
+      <p class="hot-hint">${hotHint}</p>
+      <article class="panel question-card">
+        ${topic ? `<div class="q-topic">${topicChip(topic)}</div>` : ''}
+        ${bodyHtml}
+        ${feedbackHtml}
+      </article>
+    </div>`;
+  }
+
+  function renderDrillResult() {
+    const r = ui.drills.result;
+    if (!r) return renderDrillsHub();
+    const scorePct = pct(r.correct, r.total);
+    const title = r.mode === 'spot' ? 'Найди косяк в конспекте' : 'Блиц от лектора: Верно / Неверно';
+    return `<div class="page play-wrap">
+      <div class="result-panel panel">
+        <div class="result-ring" style="--p:${scorePct}%">
+          <div class="result-ring-inner">
+            <span class="result-pct">${scorePct}%</span>
+            <span class="result-label">точность</span>
+          </div>
+        </div>
+        <h2 class="result-title">Раунд завершён!</h2>
+        <p class="result-sub">${escapeHtml(title)}</p>
+        <p class="result-sub"><b>${r.correct} из ${r.total}</b> верно · заработано <b>+${r.xpEarned} XP</b></p>
+        <div class="done-stats">
+          <span class="stat-chip">Серия сейчас: <b>${state.streak.current}</b></span>
+          <span class="stat-chip">Рекорд серии: <b>${state.streak.best}</b></span>
+        </div>
+        <div class="result-actions">
+          <button type="button" class="btn btn-primary" data-action="drill-again" data-mode="${escapeHtml(r.mode)}">${ICON.refresh}<span>Ещё раунд</span></button>
+          <button type="button" class="btn btn-ghost" data-action="drills-home">${ICON.list}<span>К тренажёрам</span></button>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  // ---------- Тренажёр «Формулы и сдвиги» ----------
+
+  function createMatchState() {
+    const m = {
+      pool: shuffle(DRILL_MATCH.map((_, i) => i)),
+      batch: [],
+      leftOrder: [],
+      rightOrder: [],
+      selected: null,
+      matched: {},
+      mistakes: 0,
+      completed: false,
+      lastWrong: null,
+      lastFeedback: null,
+      batchNo: 1,
+      totalMatched: 0,
+    };
+    drawMatchBatch(m);
+    return m;
+  }
+
+  function drawMatchBatch(m) {
+    const allIds = DRILL_MATCH.map((_, i) => i);
+    const size = Math.min(MATCH_BATCH_SIZE, allIds.length);
+    const batch = [];
+    while (batch.length < size) {
+      if (!m.pool.length) {
+        m.pool = shuffle(allIds.filter(id => !batch.includes(id)));
+        if (!m.pool.length) break;
+      }
+      const id = m.pool.shift();
+      if (id != null && !batch.includes(id)) batch.push(id);
+    }
+    m.batch = batch;
+    m.leftOrder = shuffle(batch);
+    m.rightOrder = shuffle(batch);
+    m.selected = null;
+    m.matched = {};
+    m.mistakes = 0;
+    m.completed = false;
+    m.lastWrong = null;
+    m.lastFeedback = null;
+    return m;
+  }
+
+  function matchSelectLeft(pairId) {
+    const m = ui.drills.match;
+    if (!m || m.completed) return;
+    const id = Number(pairId);
+    if (!Number.isFinite(id) || m.matched[id] || !m.batch.includes(id)) return;
+    m.selected = id;
+    m.lastWrong = null;
+    m.lastFeedback = null;
+    render({ keepScroll: true });
+  }
+
+  function matchPickRight(pairId) {
+    const m = ui.drills.match;
+    if (!m || m.completed) return;
+    const id = Number(pairId);
+    if (!Number.isFinite(id) || m.matched[id] || !m.batch.includes(id)) return;
+    if (m.selected == null) {
+      m.lastWrong = null;
+      m.lastFeedback = null;
+      showToast('Сначала выбери утверждение слева');
+      return;
+    }
+    if (id === m.selected) {
+      m.matched[id] = 1;
+      m.selected = null;
+      m.lastWrong = null;
+      m.lastFeedback = 'ok';
+      m.totalMatched++;
+      state.drills.match.matched++;
+      recordItemResult('m:' + id, true);
+      recordAnswer(true);
+      addXp(XP.drill);
+      if (Object.keys(m.matched).length >= m.batch.length) {
+        m.completed = true;
+        m.lastFeedback = null;
+        state.drills.match.batches++;
+        saveState();
+        showToast('Пачка собрана: ' + m.batch.length + ' из ' + m.batch.length, 'ok');
+        render();
+        window.scrollTo(0, 0);
+        return;
+      }
+      render({ keepScroll: true });
+    } else {
+      m.lastWrong = id;
+      m.lastFeedback = 'bad';
+      m.mistakes++;
+      state.drills.match.mistakes++;
+      recordItemResult('m:' + m.selected, false);
+      recordAnswer(false);
+      updateHeader();
+      render({ keepScroll: true });
+      setTimeout(() => {
+        const el = document.querySelector('.match-item.right.is-wrong-flash');
+        if (el) el.classList.remove('is-wrong-flash');
+      }, 850);
+    }
+  }
+
+  function matchNextBatch() {
+    const m = ui.drills.match;
+    if (!m || !m.completed) return;
+    m.batchNo++;
+    drawMatchBatch(m);
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  function renderDrillMatch() {
+    const m = ui.drills.match;
+    if (!m) { ui.drills.view = 'hub'; return renderDrillsHub(); }
+    const batch = m.batch;
+    const total = batch.length;
+    const matchedCount = Object.keys(m.matched).length;
+    const streak = state.streak.current;
+
+    const leftHtml = m.leftOrder.map((id, idx) => {
+      const pair = DRILL_MATCH[id];
+      if (!pair) return '';
+      const isMatched = !!m.matched[id];
+      const isSel = m.selected === id;
+      return `<button type="button" class="match-item left${isSel ? ' is-selected' : ''}${isMatched ? ' is-matched' : ''}" data-action="match-left" data-pair="${id}"${isMatched ? ' disabled' : ''}>
+        <span class="match-num">${idx + 1}</span>
+        <span class="match-text">${inlineMd(pair.left)}</span>
+        <span class="match-check">${ICON.check}</span>
+      </button>`;
+    }).join('');
+
+    const rightHtml = m.rightOrder.map(id => {
+      const pair = DRILL_MATCH[id];
+      if (!pair) return '';
+      const isMatched = !!m.matched[id];
+      const wrong = m.lastWrong === id;
+      return `<button type="button" class="match-item right${isMatched ? ' is-matched' : ''}${wrong ? ' is-wrong-flash' : ''}" data-action="match-right" data-pair="${id}"${isMatched ? ' disabled' : ''}>
+        <span class="match-text">${inlineMd(pair.right)}</span>
+        <span class="match-check">${ICON.check}</span>
+      </button>`;
+    }).join('');
+
+    let hintHtml;
+    if (m.completed) hintHtml = '';
+    else if (m.lastFeedback === 'ok') hintHtml = `<div class="match-hint-row is-ok">${ICON.check}<span>Верно! +${XP.drill} XP</span></div>`;
+    else if (m.lastFeedback === 'bad') hintHtml = `<div class="match-hint-row is-bad">${ICON.x}<span>Не подходит. Попробуй другую формулу — серия сброшена.</span></div>`;
+    else if (m.selected != null) hintHtml = `<div class="match-hint-row">${ICON.info}<span>Теперь выбери подходящую формулу.</span></div>`;
+    else hintHtml = `<div class="match-hint-row">${ICON.info}<span>Нажми на утверждение, затем на его формулу.</span></div>`;
+
+    let doneHtml = '';
+    if (m.completed) {
+      const solution = batch.map(id => {
+        const pair = DRILL_MATCH[id];
+        if (!pair) return '';
+        return `<div class="match-solution-row"><span>${inlineMd(pair.left)}</span><span class="arrow">→</span><span>${inlineMd(pair.right)}</span></div>`;
+      }).join('');
+      doneHtml = `<div class="match-done">
+        <div class="match-done-title">${ICON.circleCheck}<span>Пачка собрана!</span></div>
+        <p class="match-done-sub">${matchedCount} из ${total} пар · ошибок в пачке: ${m.mistakes}</p>
+        <div class="match-solution">${solution}</div>
+        <button type="button" class="btn btn-primary" data-action="match-next"><span>Следующая пачка</span>${ICON.arrowRight}</button>
+      </div>`;
+    }
+
+    const barPct = total ? Math.round((matchedCount / total) * 100) : 0;
+
+    return `<div class="page play-wrap">
+      <div class="study-top">
+        <button type="button" class="back-btn" data-action="drill-exit" aria-keyshortcuts="Escape">${ICON.arrowLeft}<span>Тренажёры</span></button>
+        <div class="study-nav">
+          <span class="counter">Пачка ${m.batchNo}</span>
+          <span class="streak-chip${streak >= 3 ? ' is-hot' : ''}">${ICON.flame}<span>Серия: ${streak}</span></span>
+        </div>
+      </div>
+      <div class="play-meta">
+        <span class="eyebrow">Формулы и сдвиги</span>
+        <span class="hint">${countWord(DRILL_MATCH.length, 'пара', 'пары', 'пар')} в колоде</span>
+      </div>
+      <p class="hot-hint"><span><kbd class="kbd">Esc</kbd> к тренажёрам</span></p>
+      <div class="panel match-panel">
+        <div class="match-progress-row">
+          <span class="progress-line"><i style="width:${barPct}%"></i></span>
+          <span class="match-progress-text">${matchedCount} / ${total}</span>
+        </div>
+        <h3 class="match-sub">Утверждения</h3>
+        <div class="match-list">${leftHtml}</div>
+        <h3 class="match-sub">Формулы</h3>
+        <div class="match-list">${rightHtml}</div>
+        ${hintHtml}
+        ${doneHtml}
+      </div>
+    </div>`;
+  }
+
+  function renderDrills() {
+    if (ui.drills.view === 'play') {
+      if (ui.drills.mode === 'match') return renderDrillMatch();
+      return renderDrillPlay();
+    }
+    if (ui.drills.view === 'result') return renderDrillResult();
+    return renderDrillsHub();
+  }
+
+  // ======================================================================
+  // 10. Вкладка «Прогресс»
+  // ======================================================================
+
+  function mistakesPanelHtml() {
+    const active = activeMistakeList();
+    const quizPoolCount = active.filter(m => m.kind === 'q' || m.kind === 's' || m.kind === 'b').length;
+    const byTopic = new Map();
+    const items = state.items || {};
+    for (const key of Object.keys(items)) {
+      const it = items[key];
+      if (!it) continue;
+      const ref = mistakeRef(key);
+      if (!ref || !ref.topic) continue;
+      let g = byTopic.get(ref.topic);
+      if (!g) { g = { topic: ref.topic, w: 0, r: 0 }; byTopic.set(ref.topic, g); }
+      g.w += it.w || 0;
+      g.r += it.r || 0;
+    }
+    const weak = Array.from(byTopic.values())
+      .filter(g => g.w > 0)
+      .sort((a, b) => {
+        if (b.w !== a.w) return b.w - a.w;
+        const ra = a.w / (a.w + a.r || 1);
+        const rb = b.w / (b.w + b.r || 1);
+        return rb - ra;
+      })
+      .slice(0, 5);
+    const weakest = weak.length ? (topicMap.get(weak[0].topic) || ensureTopic(weak[0].topic)) : null;
+    const top = active.slice().sort((a, b) => (b.w - a.w) || ((b.t || 0) - (a.t || 0))).slice(0, 8);
+    const weakHtml = weak.length
+      ? weak.map(g => {
+        const t = topicMap.get(g.topic) || ensureTopic(g.topic);
+        const total = g.w + g.r;
+        const p = total ? Math.round((g.w / total) * 100) : 0;
+        return `<div class="mist-weak-row">
+          <div class="mist-weak-top">${topicChip(t)}<span class="mist-weak-meta">×${g.w} · верно ${g.r} · ${p}% ошибок</span></div>
+          <span class="mist-weak-bar"><i style="width:${p}%"></i></span>
+        </div>`;
+      }).join('')
+      : '<p class="hint">Ошибок по темам пока нет.</p>';
+    const topHtml = top.length
+      ? top.map(m => {
+        const t = topicMap.get(m.topic) || ensureTopic(m.topic);
+        return `<div class="mist-item">
+          <div class="mist-item-head">
+            <span class="mist-item-type">${escapeHtml(m.type)}</span>
+            ${topicChip(t)}
+            <span class="mist-item-count">×${m.w} · верно ${m.r}</span>
+          </div>
+          <div class="mist-item-text">${inlineMd(m.text)}</div>
+        </div>`;
+      }).join('')
+      : '<p class="hint">Активных ошибок нет — пройди квиз или тренажёр, и ошибки появятся здесь.</p>';
+    return `<section class="panel mist-panel">
+      <div class="section-head" style="margin:0 0 8px">
+        <h3 class="section-title">Работа над ошибками</h3>
+        <span class="hint">повтор до двух верных подряд</span>
+      </div>
+      <div class="mist-summary">
+        <span class="stat-chip">Активных ошибок: <b>${active.length}</b></span>
+        <span class="stat-chip">Слабая тема: <b>${weakest ? escapeHtml(weakest.short) : '—'}</b></span>
+      </div>
+      <h4 class="mist-sub">Слабые темы</h4>
+      <div class="mist-weak-list">${weakHtml}</div>
+      <h4 class="mist-sub">Топ ошибок</h4>
+      <div class="mist-top-list">${topHtml}</div>
+      <div class="mist-actions">
+        <button type="button" class="btn btn-primary" data-action="start-mistakes"${quizPoolCount ? '' : ' disabled'}>${ICON.refresh}<span>Работа над ошибками (${quizPoolCount})</span></button>
+        <button type="button" class="btn btn-ghost" data-action="mistakes-reset">${ICON.x}<span>Сбросить статистику ошибок</span></button>
+        <button type="button" class="btn btn-ghost" data-action="open-keys">${ICON.info}<span>Горячие клавиши и управление</span></button>
+      </div>
+    </section>`;
+  }
+
+  function renderProgress() {
+    const ri = getRankInfo(state.xp);
+    const ov = overallReadiness();
+    const readCount = TOPICS.filter(t => state.read[t.name]).length;
+    const knownCards = TICKETS.filter(t => state.cards[t.file] === 'know').length;
+    const repeatCards = TICKETS.filter(t => state.cards[t.file] === 'repeat').length;
+
+    let bestTopicPct = 0;
+    let quizPassed = 0;
+    for (const t of TOPICS) {
+      const b = state.quizBest[t.name];
+      if (b) {
+        quizPassed++;
+        if (b.pct > bestTopicPct) bestTopicPct = b.pct;
+      }
+    }
+
+    const drillAnswered = state.drills.spot.answered + state.drills.blitz.answered;
+    const drillCorrect = state.drills.spot.correct + state.drills.blitz.correct;
+    const drillTotal = drillAnswered + state.drills.match.matched + state.drills.match.mistakes;
+    const drillGood = drillCorrect + state.drills.match.matched;
+    const drillDone = drillAnswered + state.drills.match.matched;
+
+    const rows = TOPICS.map(t => {
+      const st = topicStats(t);
+      const readW = st.read ? READY_WEIGHTS.read : 0;
+      const cardsW = st.totalCards ? READY_WEIGHTS.cards * (st.known / st.totalCards) : 0;
+      const quizW = READY_WEIGHTS.quiz * (st.quizPct / 100);
+      const seg = [];
+      if (readW > 0) seg.push(`<i class="s-read" style="width:${readW.toFixed(2)}%"></i>`);
+      if (cardsW > 0) seg.push(`<i class="s-cards" style="width:${cardsW.toFixed(2)}%"></i>`);
+      if (quizW > 0) seg.push(`<i class="s-quiz" style="width:${quizW.toFixed(2)}%"></i>`);
+      return `<div class="ready-row">
+        <div class="ready-row-top">
+          ${topicBadge(t)}
+          <span class="ready-row-name">${escapeHtml(t.name)}</span>
+          <span class="ready-row-pct">${st.readiness}%</span>
+        </div>
+        <div class="ready-seg" role="img" aria-label="Готовность темы: ${st.readiness}%">${seg.join('')}</div>
+        <div class="ready-row-sub">
+          <span>${st.read ? 'конспект прочитан' : 'конспект не прочитан'}</span>
+          <span>карточки: ${st.known}/${st.totalCards}</span>
+          <span>квиз: ${st.quizPct ? st.quizPct + '%' : '—'}</span>
+        </div>
+      </div>`;
+    }).join('');
+
+    const tiles = [
+      {
+        val: `${readCount}<small> / ${TOPICS.length}</small>`,
+        label: 'разделов прочитано',
+      },
+      {
+        val: `${knownCards}<small> / ${TICKETS.length}</small>`,
+        label: `карточек изучено · на повторении: ${repeatCards}`,
+      },
+      {
+        val: `${quizPassed}<small> / ${TOPICS.length}</small>`,
+        label: `тем с квизом · лучший балл ${bestTopicPct ? bestTopicPct + '%' : '—'}`,
+      },
+      {
+        val: state.examBest ? `${state.examBest.pct}%` : '—',
+        label: state.examBest
+          ? `экзаменационный микс · попыток: ${state.examBest.attempts}`
+          : 'экзаменационный микс ещё не пройден',
+      },
+      {
+        val: `${state.streak.best}`,
+        label: `рекорд серии подряд · сейчас ${state.streak.current}`,
+      },
+      {
+        val: `${drillDone}`,
+        label: `упражнений в тренажёрах · точность ${drillTotal ? pct(drillGood, drillTotal) + '%' : '—'}`,
+      },
+    ].map(t => `<div class="stat-tile"><div class="stat-val">${t.val}</div><div class="stat-label">${escapeHtml(t.label)}</div></div>`).join('');
+
+    return `<div class="page">
+      <div class="page-head">
+        <span class="eyebrow">Итоги</span>
+        <h2 class="page-title">Прогресс</h2>
+        <p class="page-sub">Ранг растёт с каждым верным ответом, а готовность темы складывается из конспекта, карточек и квиза.</p>
+      </div>
+
+      <div class="rank-card">
+        <div class="rank-top">
+          <span class="rank-emblem">${ICON.medal}</span>
+          <div class="rank-info">
+            <div class="eyebrow">Ранг · ступень ${ri.idx + 1} из ${RANKS.length}</div>
+            <div class="rank-title">${escapeHtml(ri.cur.name)}</div>
+            <div class="rank-note">${escapeHtml(ri.cur.note)}</div>
+          </div>
+          <div class="rank-xp"><b>${state.xp}</b><span>XP</span></div>
+        </div>
+        <div class="rank-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${ri.pct}" aria-label="Прогресс до следующего ранга"><i style="width:${ri.pct}%"></i></div>
+        <div class="rank-next">
+          <span>${ri.next ? 'Следующий ранг: «' + escapeHtml(ri.next.name) + '»' : 'Максимальный ранг достигнут'}</span>
+          <b>${ri.next ? 'ещё ' + ri.left + ' XP' : 'MAX'}</b>
+        </div>
+      </div>
+
+      <section class="panel readiness-panel">
+        <div class="section-head" style="margin:0 0 4px">
+          <h3 class="section-title">Готовность к экзамену</h3>
+          <span class="hint">среднее по темам</span>
+        </div>
+        <div class="ready-hero">
+          <span class="ready-big">${ov}%</span>
+          <span class="progress-line"><i style="width:${ov}%"></i></span>
+        </div>
+        <p class="hint">Формула темы: 35% за прочитанный конспект + 30% за изученные карточки + 35% за лучший балл в квизе.</p>
+        <div class="legend-row">
+          <span class="legend-item"><span class="legend-dot s-read"></span>конспект · 35%</span>
+          <span class="legend-item"><span class="legend-dot s-cards"></span>карточки · 30%</span>
+          <span class="legend-item"><span class="legend-dot s-quiz"></span>квиз · 35%</span>
+        </div>
+        <div class="topic-ready-list">${rows}</div>
+      </section>
+
+      <div class="stats-grid">${tiles}</div>
+
+      ${mistakesPanelHtml()}
+
+      <section class="panel transfer-panel">
+        <h3>Перенос прогресса</h3>
+        <p class="hint">Скопируй код на телефоне и вставь на ноутбуке (или наоборот) — перенесутся XP, темы, карточки, квизы, серии и статистика тренажёров.</p>
+        <div class="transfer-actions">
+          <button type="button" class="btn btn-soft" data-action="export-code">${ICON.copy}<span>Экспорт кода прогресса</span></button>
+          <button type="button" class="btn btn-soft" data-action="import-code">${ICON.upload}<span>Импорт кода</span></button>
+        </div>
+      </section>
+
+      <button type="button" class="reset-link" data-action="reset-progress">Сбросить весь прогресс</button>
+    </div>`;
+  }
+
+  // ======================================================================
+  // 11. Экспорт / импорт прогресса (компактный Base64 JSON)
+  // ======================================================================
+
+  const EXPORT_PREFIX = 'CHEM1.';
+
+  function bytesToB64(bytes) {
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+
+  function b64ToBytes(b64) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
+
+  function utf8ToB64(str) {
+    if (typeof TextEncoder !== 'undefined') return bytesToB64(new TextEncoder().encode(str));
+    return btoa(unescape(encodeURIComponent(str)));
+  }
+
+  function b64ToUtf8(b64) {
+    const bytes = b64ToBytes(b64);
+    if (typeof TextDecoder !== 'undefined') return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return decodeURIComponent(escape(atob(b64)));
+  }
+
+  function stateToCompact() {
+    const r = [];
+    TOPICS.forEach((t, i) => { if (state.read[t.name]) r.push(i); });
+    const c = [];
+    TICKETS.forEach((t, i) => {
+      const st = state.cards[t.file];
+      if (st === 'know') c.push([i, state.cardXp[t.file] ? 3 : 2]);
+      else if (st === 'repeat') c.push([i, 1]);
+    });
+    const q = [];
+    TOPICS.forEach((t, i) => {
+      const b = state.quizBest[t.name];
+      if (b) q.push([i, b.pct, b.correct, b.total, b.attempts]);
+    });
+    const e = state.examBest
+      ? [state.examBest.pct, state.examBest.correct, state.examBest.total, state.examBest.attempts]
+      : null;
+    const d = [
+      state.drills.spot.answered, state.drills.spot.correct,
+      state.drills.blitz.answered, state.drills.blitz.correct,
+      state.drills.match.matched, state.drills.match.mistakes, state.drills.match.batches,
+    ];
+    const mi = {};
+    const items = state.items || {};
+    for (const key of Object.keys(items)) {
+      const it = items[key];
+      if (!it || !(it.w > 0)) continue;
+      mi[key] = [it.w, it.r, it.c, it.t];
+    }
+    const tr = {};
+    const runs = state.ticketRuns || {};
+    for (const key of Object.keys(runs)) {
+      const x = runs[key];
+      if (!x) continue;
+      tr[key] = {
+        attempts: x.attempts,
+        bestKnown: x.bestKnown,
+        total: x.total,
+        lastSeconds: x.lastSeconds,
+        lastAt: x.lastAt,
+      };
+    }
+    return {
+      v: 2,
+      x: state.xp,
+      r,
+      c,
+      q,
+      e,
+      d,
+      s: [state.streak.current, state.streak.best],
+      mi,
+      tr,
+      t: Date.now(),
+    };
+  }
+
+  function buildExportCode() {
+    return EXPORT_PREFIX + utf8ToB64(JSON.stringify(stateToCompact()));
+  }
+
+  function compactToState(p) {
+    if (!p || typeof p !== 'object' || Array.isArray(p)) throw new Error('Пустой код прогресса');
+    if (p.v !== 1 && p.v !== 2 && p.v !== undefined) throw new Error('Код создан в несовместимой версии');
+    if (!('x' in p) && !('r' in p) && !('c' in p) && !('q' in p)) throw new Error('Это не код прогресса ХимЭкзамена');
+
+    const raw = defaultState();
+    raw.xp = p.x;
+    if (Array.isArray(p.r)) {
+      for (const i of p.r) {
+        const t = TOPICS[Number(i)];
+        if (t) raw.read[t.name] = 1;
+      }
+    }
+    if (Array.isArray(p.c)) {
+      for (const entry of p.c) {
+        if (!Array.isArray(entry)) continue;
+        const t = TICKETS[Number(entry[0])];
+        if (!t) continue;
+        const code = Number(entry[1]);
+        if (code === 1) {
+          raw.cards[t.file] = 'repeat';
+        } else if (code === 2 || code === 3) {
+          raw.cards[t.file] = 'know';
+          if (code === 3) raw.cardXp[t.file] = 1;
+        }
+      }
+    }
+    if (Array.isArray(p.q)) {
+      for (const row of p.q) {
+        if (!Array.isArray(row)) continue;
+        const t = TOPICS[Number(row[0])];
+        if (!t) continue;
+        raw.quizBest[t.name] = { pct: row[1], correct: row[2], total: row[3], attempts: row[4] };
+      }
+    }
+    if (Array.isArray(p.e)) {
+      raw.examBest = { pct: p.e[0], correct: p.e[1], total: p.e[2], attempts: p.e[3] };
+    }
+    if (Array.isArray(p.d)) {
+      raw.drills.spot = { answered: p.d[0], correct: p.d[1] };
+      raw.drills.blitz = { answered: p.d[2], correct: p.d[3] };
+      raw.drills.match = { matched: p.d[4], mistakes: p.d[5], batches: p.d[6] };
+    }
+    if (Array.isArray(p.s)) {
+      raw.streak = { current: p.s[0], best: p.s[1] };
+    }
+    if (p.mi && typeof p.mi === 'object' && !Array.isArray(p.mi)) {
+      for (const key of Object.keys(p.mi)) {
+        const row = p.mi[key];
+        if (!Array.isArray(row)) continue;
+        raw.items[key] = { w: row[0], r: row[1], c: row[2], t: row[3] };
+      }
+    }
+    if (p.tr && typeof p.tr === 'object' && !Array.isArray(p.tr)) {
+      for (const key of Object.keys(p.tr)) {
+        const row = p.tr[key];
+        if (!row || typeof row !== 'object') continue;
+        raw.ticketRuns[key] = {
+          attempts: row.attempts,
+          bestKnown: row.bestKnown,
+          total: row.total,
+          lastSeconds: row.lastSeconds,
+          lastAt: row.lastAt,
+        };
+      }
+    }
+    raw.updatedAt = Date.now();
+    return normalizeState(raw);
+  }
+
+  function parseImportCode(input) {
+    let code = String(input == null ? '' : input).trim();
+    if (!code) throw new Error('Вставь код прогресса');
+    code = code.replace(/\s+/g, '');
+    code = code.replace(/^CHEM\d+\./i, '');
+    code = code.replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '');
+    const pad = code.length % 4;
+    if (pad === 1) throw new Error('Код повреждён: неверная длина');
+    if (pad) code += '='.repeat(4 - pad);
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(code)) throw new Error('Код содержит недопустимые символы');
+
+    let json;
+    try {
+      json = b64ToUtf8(code);
+    } catch (err) {
+      throw new Error('Не удалось декодировать Base64 — проверь, что код скопирован целиком');
+    }
+    let payload;
+    try {
+      payload = JSON.parse(json);
+    } catch (err) {
+      throw new Error('Внутри кода нет данных прогресса');
+    }
+    return compactToState(payload);
+  }
+
+  function hasProgress(s) {
+    if (!s) return false;
+    return s.xp > 0 ||
+      Object.keys(s.read).length > 0 ||
+      Object.keys(s.cards).length > 0 ||
+      Object.keys(s.quizBest).length > 0 ||
+      !!s.examBest ||
+      s.streak.best > 0 ||
+      s.drills.spot.answered > 0 ||
+      s.drills.blitz.answered > 0 ||
+      s.drills.match.matched > 0 ||
+      Object.keys(s.items).length > 0 ||
+      Object.keys(s.ticketRuns).length > 0;
+  }
+
+  function summaryOfState(s) {
+    const readN = TOPICS.filter(t => s.read[t.name]).length;
+    const knowN = TICKETS.filter(t => s.cards[t.file] === 'know').length;
+    return `${s.xp} XP · тем прочитано: ${readN}/${TOPICS.length} · карточек изучено: ${knowN}/${TICKETS.length}`;
+  }
+
+  function applyImportedState(next) {
+    state = normalizeState(next);
+    saveState();
+    resetTabRoot('summaries');
+    resetTabRoot('cards');
+    resetTabRoot('quizzes');
+    resetTabRoot('drills');
+    ui.drills.result = null;
+    lastShownXp = state.xp;
+    closeModal();
+    updateHeader(false);
+    render();
+    window.scrollTo(0, 0);
+    showToast('Прогресс импортирован: ' + state.xp + ' XP', 'ok');
+  }
+
+  function resetProgress() {
+    const ok = window.confirm('Сбросить весь прогресс? XP, прочитанные темы, карточки, квизы, серии и статистика тренажёров будут удалены. Сначала можно сделать экспорт кода.');
+    if (!ok) return;
+    state = defaultState();
+    saveState();
+    resetTabRoot('summaries');
+    resetTabRoot('cards');
+    resetTabRoot('quizzes');
+    resetTabRoot('drills');
+    ui.drills.result = null;
+    lastShownXp = 0;
+    updateHeader(false);
+    render();
+    window.scrollTo(0, 0);
+    showToast('Прогресс сброшен', 'ok');
+  }
+
+  function copyText(text, textareaEl) {
+    const done = () => showToast('Код скопирован в буфер обмена', 'ok');
+    const fallback = () => {
+      let ok = false;
+      if (textareaEl) {
+        try {
+          textareaEl.focus();
+          textareaEl.select();
+          textareaEl.setSelectionRange(0, textareaEl.value.length);
+          ok = document.execCommand('copy');
+        } catch (err) { ok = false; }
+      }
+      if (ok) done();
+      else showToast('Не удалось скопировать автоматически — код выделен, скопируй вручную');
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(done, fallback);
+    } else {
+      fallback();
+    }
+  }
+
+  // ======================================================================
+  // 12. Модальные окна
+  // ======================================================================
+
+  let lastFocusEl = null;
+
+  function modalImageHtml(m) {
+    return `<div class="modal-full" role="dialog" aria-modal="true" aria-label="Оригинал скрина">
+      <div class="modal-full-top">
+        <div class="modal-full-title">${escapeHtml(m.title || 'Оригинал скрина')}<span class="modal-full-sub">${escapeHtml(m.topicName || '')}</span></div>
+        <button type="button" class="modal-close" data-action="close-modal" aria-label="Закрыть">${ICON.x}</button>
+      </div>
+      <div class="modal-full-body">
+        <img src="./photos_web/${encodeURIComponent(m.file)}" alt="${escapeHtml(m.alt || 'Оригинал скрина конспекта')}" decoding="async" id="modalImage">
+        ${m.caption ? `<p class="image-caption">${escapeHtml(m.caption)}</p>` : ''}
+      </div>
+    </div>`;
+  }
+
+  function modalExportHtml(m) {
+    return `<div class="modal-backdrop" data-action="close-modal"></div>
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-head">
+        <h3 class="modal-title" id="modalTitle">Экспорт кода прогресса</h3>
+        <button type="button" class="modal-close" data-action="close-modal" aria-label="Закрыть">${ICON.x}</button>
+      </div>
+      <p class="modal-note" style="margin-top:0">Скопируй код и вставь его в поле «Импорт кода» на другом устройстве. В коде — весь прогресс: XP, темы, карточки, квизы, серии и тренажёры. Это Base64 JSON без личных данных.</p>
+      <textarea class="modal-textarea" id="exportTextarea" readonly rows="5" aria-label="Код прогресса">${escapeHtml(m.code || '')}</textarea>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary" data-action="copy-export" id="copyExportBtn">${ICON.copy}<span>Скопировать код</span></button>
+        <button type="button" class="btn btn-ghost" data-action="close-modal">Закрыть</button>
+      </div>
+    </div>`;
+  }
+
+  function modalImportHtml(m) {
+    let bodyHtml;
+    if (m.pending) {
+      bodyHtml = `<p class="modal-note" style="margin-top:0">Код распознан. На этом устройстве уже есть прогресс — импорт полностью заменит его.</p>
+        <div class="import-confirm">
+          <b>Сейчас:</b> ${escapeHtml(m.curSummary || '')}<br>
+          <b>Из кода:</b> ${escapeHtml(m.newSummary || '')}
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-primary" data-action="import-confirm">${ICON.upload}<span>Заменить и импортировать</span></button>
+          <button type="button" class="btn btn-ghost" data-action="import-back">Назад</button>
+        </div>`;
+    } else {
+      bodyHtml = `<p class="modal-note" style="margin-top:0">Вставь код прогресса, экспортированный на другом устройстве (телефон ↔ ноутбук). Прогресс сохранится в этом браузере.</p>
+        <textarea class="modal-textarea" id="importTextarea" placeholder="CHEM1.…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Код прогресса для импорта">${escapeHtml(m.code || '')}</textarea>
+        <div class="modal-error" id="importError"${m.error ? '' : ' hidden'}>${escapeHtml(m.error || '')}</div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-primary" data-action="import-parse">${ICON.upload}<span>Импортировать</span></button>
+          <button type="button" class="btn btn-ghost" data-action="close-modal">Отмена</button>
+        </div>`;
+    }
+    return `<div class="modal-backdrop" data-action="close-modal"></div>
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-head">
+        <h3 class="modal-title" id="modalTitle">Импорт кода</h3>
+        <button type="button" class="modal-close" data-action="close-modal" aria-label="Закрыть">${ICON.x}</button>
+      </div>
+      ${bodyHtml}
+    </div>`;
+  }
+
+  function modalKeysHtml() {
+    const sections = [
+      {
+        title: 'Навигация',
+        rows: [
+          ['<kbd class="kbd">Alt</kbd><kbd class="kbd">1…5</kbd>', 'Переключение вкладок'],
+          ['<kbd class="kbd">?</kbd>', 'Эта справка'],
+          ['<kbd class="kbd">/</kbd> <kbd class="kbd">Ctrl/Cmd</kbd><kbd class="kbd">K</kbd>', 'Поиск по конспектам'],
+          ['<kbd class="kbd">Esc</kbd>', 'Закрыть окно или очистить поиск'],
+        ],
+      },
+      {
+        title: 'Карточки и билеты',
+        rows: [
+          ['<kbd class="kbd">←</kbd> <kbd class="kbd">→</kbd>', 'Листать карточки'],
+          ['<kbd class="kbd">Space</kbd> <kbd class="kbd">Enter</kbd>', 'Показать или скрыть разбор'],
+          ['<kbd class="kbd">K</kbd>', 'Знаю (+XP)'],
+          ['<kbd class="kbd">R</kbd>', 'Повторить'],
+          ['<kbd class="kbd">Esc</kbd>', 'Назад к списку'],
+        ],
+      },
+      {
+        title: 'Квизы и тренажёры',
+        rows: [
+          ['<kbd class="kbd">1</kbd>–<kbd class="kbd">4</kbd>', 'Ответ: квиз 1–4, «Найди ошибку» 1–3, блиц 1 — Верно, 2 — Неверно'],
+          ['<kbd class="kbd">Enter</kbd> <kbd class="kbd">Space</kbd>', 'Следующий вопрос'],
+          ['<kbd class="kbd">Esc</kbd>', 'Выйти из квиза или раунда, к тренажёрам из пар'],
+        ],
+      },
+      {
+        title: 'Телефон и мышь',
+        rows: [
+          ['Свайп влево', 'Вперёд в изучении карточки или билета'],
+          ['Свайп вправо', 'Назад в изучении карточки или билета'],
+          ['Кнопка «Наверх»', 'Появляется при прокрутке ниже 600 px'],
+        ],
+      },
+    ];
+    const body = sections.map(sec => `<div class="kbd-section">
+      <div class="kbd-section-title">${sec.title}</div>
+      ${sec.rows.map(r => `<div class="kbd-row"><span class="kbd-keys">${r[0]}</span><span class="kbd-desc">${r[1]}</span></div>`).join('')}
+    </div>`).join('');
+    return `<div class="modal-backdrop" data-action="close-modal"></div>
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-head">
+        <h3 class="modal-title" id="modalTitle">Горячие клавиши и управление</h3>
+        <button type="button" class="modal-close" data-action="close-modal" aria-label="Закрыть">${ICON.x}</button>
+      </div>
+      <div class="kbd-list">${body}</div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary" data-action="close-modal">Понятно</button>
+      </div>
+    </div>`;
+  }
+
+  function syncModal() {
+    const root = $('#modalRoot');
+    if (!root) return;
+    const m = ui.modal;
+    document.body.classList.toggle('modal-open', !!m);
+    if (!m) {
+      root.hidden = true;
+      root.classList.remove('is-full');
+      root.innerHTML = '';
+      return;
+    }
+    let html = '';
+    if (m.type === 'image') html = modalImageHtml(m);
+    else if (m.type === 'export') html = modalExportHtml(m);
+    else if (m.type === 'import') html = modalImportHtml(m);
+    else if (m.type === 'keys') html = modalKeysHtml(m);
+    root.hidden = false;
+    root.classList.toggle('is-full', m.type === 'image');
+    root.innerHTML = html;
+    if (m.type === 'image') {
+      const img = $('#modalImage');
+      if (img) {
+        img.addEventListener('error', function () {
+          const err = document.createElement('div');
+          err.className = 'image-error';
+          err.textContent = 'Не удалось загрузить оригинал скрина «' + m.file + '». Проверь, что папка photos_web лежит рядом с index.html.';
+          if (img.parentNode) img.parentNode.replaceChild(err, img);
+        });
+      }
+    }
+  }
+
+  function focusModal() {
+    const m = ui.modal;
+    if (!m) return;
+    let target = null;
+    if (m.type === 'import' && m.pending) target = $('#modalRoot .modal-actions .btn-primary');
+    else if (m.type === 'import') target = $('#importTextarea');
+    if (!target) target = $('#modalRoot .modal-close');
+    if (target) {
+      try { target.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+    }
+  }
+
+  function openModal(spec) {
+    lastFocusEl = document.activeElement;
+    ui.modal = spec;
+    syncModal();
+    focusModal();
+  }
+
+  function closeModal() {
+    if (!ui.modal) return;
+    ui.modal = null;
+    syncModal();
+    if (lastFocusEl && document.contains(lastFocusEl) && typeof lastFocusEl.focus === 'function') {
+      try { lastFocusEl.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+    }
+    lastFocusEl = null;
+  }
+
+  function handleImportParse() {
+    const m = ui.modal;
+    if (!m || m.type !== 'import') return;
+    const ta = $('#importTextarea');
+    const errEl = $('#importError');
+    const raw = ta ? ta.value : (m.code || '');
+    m.code = raw;
+    let next;
+    try {
+      next = parseImportCode(raw);
+    } catch (err) {
+      const msg = err && err.message ? err.message : 'Не удалось разобрать код';
+      m.error = msg;
+      if (errEl) {
+        errEl.textContent = msg;
+        errEl.hidden = false;
+      }
+      if (ta) { try { ta.focus(); } catch (e2) { /* ignore */ } }
+      return;
+    }
+    if (hasProgress(state)) {
+      ui.modal = {
+        type: 'import',
+        code: raw,
+        error: '',
+        pending: next,
+        curSummary: summaryOfState(state),
+        newSummary: summaryOfState(next),
+      };
+      syncModal();
+      focusModal();
+    } else {
+      applyImportedState(next);
+    }
+  }
+
+  // ======================================================================
+  // 13. Рендер, роутер и события
+  // ======================================================================
+
+  function render(opts) {
+    const appEl = $('#app');
+    if (!appEl) return;
+    const scrollY = window.scrollY || 0;
+    let html;
+    const noData = !TICKETS.length && !SUMMARIES.length && !QUIZZES.length && !DRILL_SPOT.length && !DRILL_BLITZ.length && !DRILL_MATCH.length;
+    if (noData) {
+      html = `<div class="page"><div class="empty-state">${ICON.alert}<div class="empty-title">Данные не загружены</div><p class="hint">Проверь, что файлы data.js и study_pack.js лежат рядом с index.html и подключены раньше app.js.</p></div></div>`;
+    } else if (activeTab === 'cards') {
+      html = renderCards();
+    } else if (activeTab === 'quizzes') {
+      html = renderQuizzes();
+    } else if (activeTab === 'drills') {
+      html = renderDrills();
+    } else if (activeTab === 'progress') {
+      html = renderProgress();
+    } else {
+      html = renderSummaries();
+    }
+    appEl.innerHTML = html;
+    renderMath(appEl);
+    const timerActive = activeTab === 'cards' && ui.cards.view === 'ticket-study' && ui.cards.ticketRun && !ui.cards.ticketRun.finished && !!$('#ticketTimer');
+    if (timerActive) {
+      if (!ticketTimerId) startTicketTimer();
+      else updateTicketTimerEl();
+    } else {
+      stopTicketTimer();
+    }
+    let hitApplied = false;
+    if (activeTab === 'summaries' && ui.summaries.view === 'detail' && ui.summaries.hitQuery) {
+      hitApplied = applySumHit(ui.summaries.hitQuery, !(opts && opts.keepScroll));
+    }
+    updateNav();
+    updateHeader(false);
+    if (opts && opts.keepScroll) {
+      if (typeof opts.scrollTo === 'number') window.scrollTo(0, opts.scrollTo);
+      else window.scrollTo(0, scrollY);
+    } else if (!hitApplied) {
+      window.scrollTo(0, 0);
+    }
+    updateToTop();
+  }
+
+  function activateTab(tab) {
+    activeTab = TABS.includes(tab) ? tab : 'summaries';
+    updateNav();
+    render();
+  }
+
+  function goTab(tab) {
+    if (!TABS.includes(tab)) return;
+    const targetHash = '#' + tab;
+    if (activeTab !== tab) activateTab(tab);
+    else render();
+    if (location.hash !== targetHash) location.hash = targetHash;
+  }
+
+  function returnToCardsList() {
+    stopTicketTimer();
+    ui.cards.view = 'list';
+    ui.cards.queue = [];
+    ui.cards.pos = 0;
+    ui.cards.revealed = false;
+    ui.cards.ticketRun = null;
+    render({ keepScroll: true, scrollTo: ui.cards.listScroll || 0 });
+  }
+
+  function handleClick(e) {
+    if (e.defaultPrevented) return;
+
+    const tabLink = e.target.closest ? e.target.closest('a[href^="#"]') : null;
+    if (tabLink) {
+      const href = tabLink.getAttribute('href') || '';
+      const tab = href.length > 1 ? href.slice(1) : '';
+      if (TABS.includes(tab)) {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || (typeof e.button === 'number' && e.button !== 0)) return;
+        e.preventDefault();
+        resetTabRoot(tab);
+        if (tab === activeTab) {
+          render();
+          if (location.hash !== '#' + tab) {
+            try { history.replaceState(null, '', '#' + tab); } catch (err) { location.hash = tab; }
+          }
+        } else {
+          activateTab(tab);
+          if (location.hash !== '#' + tab) location.hash = '#' + tab;
+        }
+        return;
+      }
+    }
+
+    const el = e.target.closest ? e.target.closest('[data-action]') : null;
+    if (!el) return;
+    const action = el.dataset.action;
+    const file = el.dataset.file || '';
+    const topic = el.dataset.topic || '';
+
+    switch (action) {
+      // ----- Конспекты -----
+      case 'open-summary':
+        if (!topic) return;
+        ui.summaries.view = 'detail';
+        ui.summaries.topic = topic;
+        ui.summaries.simple = false;
+        ui.summaries.hitQuery = '';
+        render();
+        break;
+      case 'back-summaries':
+        ui.summaries.view = 'list';
+        ui.summaries.topic = null;
+        ui.summaries.simple = false;
+        ui.summaries.hitQuery = '';
+        render();
+        break;
+      case 'summary-mode': {
+        const t = topicMap.get(ui.summaries.topic);
+        const hasSimple = !!(t && t.summary && typeof t.summary.simple_explanation === 'string' && t.summary.simple_explanation.trim());
+        const next = el.dataset.mode === 'simple' && hasSimple;
+        if (ui.summaries.simple === next) return;
+        ui.summaries.simple = next;
+        ui.summaries.hitQuery = '';
+        render({ keepScroll: true });
+        const again = document.querySelector('.sum-mode [data-mode="' + (next ? 'simple' : 'full') + '"]');
+        if (again) { try { again.focus({ preventScroll: true }); } catch (err) { /* ignore */ } }
+        break;
+      }
+      case 'sum-goto': {
+        const anchor = el.dataset.anchor || '';
+        const target = anchor ? document.getElementById(anchor) : null;
+        if (!target) return;
+        const reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+        scrollToSummaryEl(target, reduce ? 'auto' : 'smooth');
+        break;
+      }
+      case 'sum-search-clear': {
+        ui.summaries.query = '';
+        const inp = $('#sumSearch');
+        if (inp) {
+          inp.value = '';
+          try { inp.focus(); } catch (err) { /* ignore */ }
+        }
+        updateSummarySearch();
+        break;
+      }
+      case 'sum-open-hit': {
+        if (!topic) return;
+        const t = topicMap.get(topic);
+        if (!t) return;
+        const hasSimple = !!(t.summary && typeof t.summary.simple_explanation === 'string' && t.summary.simple_explanation.trim());
+        ui.summaries.view = 'detail';
+        ui.summaries.topic = topic;
+        ui.summaries.simple = el.dataset.mode === 'simple' && hasSimple;
+        ui.summaries.hitQuery = el.dataset.query || '';
+        render();
+        break;
+      }
+      case 'mark-read':
+        markTopicRead(topic);
+        break;
+      case 'practice-quiz':
+        startQuiz('topic', topic);
+        break;
+      case 'practice-cards':
+        resetTabRoot('cards');
+        ui.cards.topic = topicMap.has(topic) ? topic : 'all';
+        goTab('cards');
+        break;
+
+      // ----- Карточки -----
+      case 'cards-clear': {
+        ui.cards.query = '';
+        const inp = $('#cardsSearch');
+        if (inp) {
+          inp.value = '';
+          try { inp.focus(); } catch (err) { /* ignore */ }
+        }
+        updateCardsResults();
+        break;
+      }
+      case 'cards-status':
+        ui.cards.status = el.dataset.status || 'all';
+        updateCardsResults();
+        break;
+      case 'cards-reset':
+        ui.cards.query = '';
+        ui.cards.topic = 'all';
+        ui.cards.ticket = 'all';
+        ui.cards.status = 'all';
+        render();
+        break;
+      case 'open-card':
+        if (file && TICKET_BY_FILE.has(file)) openCard(file);
+        break;
+      case 'cards-back':
+        returnToCardsList();
+        break;
+      case 'card-restart':
+        if (ui.cards.queue.length) {
+          ui.cards.view = 'study';
+          ui.cards.pos = 0;
+          ui.cards.revealed = false;
+          ui.cards.pass = { know: 0, repeat: 0 };
+          render();
+        }
+        break;
+      case 'card-prev':
+        goCard(-1);
+        break;
+      case 'card-next':
+        goCard(1);
+        break;
+      case 'card-reveal':
+        if (ui.cards.view === 'ticket-study' && ui.cards.ticketRun) ui.cards.ticketRun.revealed = true;
+        else ui.cards.revealed = true;
+        render({ keepScroll: true });
+        break;
+      case 'card-hide':
+        if (ui.cards.view === 'ticket-study' && ui.cards.ticketRun) ui.cards.ticketRun.revealed = false;
+        else ui.cards.revealed = false;
+        render({ keepScroll: true });
+        break;
+      case 'card-know':
+        markCurrentCard('know');
+        break;
+      case 'card-repeat':
+        markCurrentCard('repeat');
+        break;
+      case 'tickets-open':
+        openTicketsList();
+        break;
+      case 'ticket-random':
+        startRandomTicket();
+        break;
+      case 'ticket-start':
+        if (ui.cards.ticket !== 'all') startTicket(ui.cards.ticket);
+        break;
+      case 'ticket-open':
+        if (el.dataset.ticket) startTicket(el.dataset.ticket);
+        break;
+      case 'ticket-prev':
+        ticketGo(-1);
+        break;
+      case 'ticket-next':
+        ticketGo(1);
+        break;
+      case 'ticket-know':
+        markTicketCard('know');
+        break;
+      case 'ticket-repeat':
+        markTicketCard('repeat');
+        break;
+      case 'ticket-finish':
+        finishTicket();
+        break;
+      case 'open-image': {
+        if (!file) return;
+        const t = TICKET_BY_FILE.get(file);
+        const title = t ? String(t.title || 'Оригинал скрина').replace(/\$/g, '').replace(/\s+/g, ' ').trim() : 'Оригинал скрина';
+        const info = t ? cardInfo(t) : null;
+        const ticketPrefix = info && info.label ? info.label + ' · ' : '';
+        openModal({
+          type: 'image',
+          file,
+          title,
+          topicName: t ? t.topic : '',
+          alt: 'Оригинал скрина: ' + title,
+          caption: (t ? ticketPrefix + t.topic + ' · ' : '') + file,
+        });
+        break;
+      }
+
+      // ----- Квизы -----
+      case 'start-quiz':
+        if (topic === 'mix') startQuiz('mix', 'mix');
+        else startQuiz('topic', topic);
+        break;
+      case 'quiz-answer':
+        answerQuiz(Number(el.dataset.opt));
+        break;
+      case 'quiz-next':
+        nextQuizQuestion();
+        break;
+      case 'quiz-exit':
+        exitQuiz();
+        break;
+      case 'quiz-retry': {
+        const run = ui.quizzes.run;
+        if (!run) return;
+        if (run.mode === 'mistakes') startMistakesQuiz();
+        else if (run.mode === 'mix') startQuiz('mix', 'mix');
+        else startQuiz('topic', run.topic);
+        break;
+      }
+      case 'quiz-home':
+        quizHome();
+        break;
+      case 'quiz-to-progress':
+        goTab('progress');
+        break;
+
+      // ----- Тренажёры -----
+      case 'start-drill':
+        startDrill(el.dataset.mode || '');
+        break;
+      case 'drill-answer': {
+        if (el.dataset.opt !== undefined && el.dataset.opt !== '') answerDrill(Number(el.dataset.opt));
+        else answerDrill(Number(el.dataset.val) === 1 ? 1 : 0);
+        break;
+      }
+      case 'drill-next':
+        nextDrillQuestion();
+        break;
+      case 'drill-exit':
+        exitDrill();
+        break;
+      case 'drill-again':
+        startDrill(el.dataset.mode || ui.drills.mode || '');
+        break;
+      case 'drills-home':
+        drillsHome();
+        break;
+      case 'match-left':
+        matchSelectLeft(el.dataset.pair);
+        break;
+      case 'match-right':
+        matchPickRight(el.dataset.pair);
+        break;
+      case 'match-next':
+        matchNextBatch();
+        break;
+
+      // ----- Прогресс и перенос -----
+      case 'export-code':
+        openModal({ type: 'export', code: buildExportCode() });
+        break;
+      case 'import-code':
+        openModal({ type: 'import', code: '', error: '', pending: null });
+        break;
+      case 'copy-export': {
+        const ta = $('#exportTextarea');
+        if (ta) copyText(ta.value, ta);
+        break;
+      }
+      case 'import-parse':
+        handleImportParse();
+        break;
+      case 'import-confirm': {
+        const m = ui.modal;
+        if (m && m.type === 'import' && m.pending) applyImportedState(m.pending);
+        break;
+      }
+      case 'import-back': {
+        const m = ui.modal;
+        if (m && m.type === 'import') {
+          ui.modal = { type: 'import', code: m.code || '', error: '', pending: null };
+          syncModal();
+          focusModal();
+        }
+        break;
+      }
+      case 'reset-progress':
+        resetProgress();
+        break;
+      case 'start-mistakes':
+        startMistakesQuiz();
+        break;
+      case 'mistakes-reset': {
+        if (!Object.keys(state.items || {}).length) { showToast('Статистика ошибок уже пуста', 'ok'); break; }
+        if (!window.confirm('Сбросить статистику ошибок? Активные ошибки и слабые темы исчезнут.')) break;
+        state.items = {};
+        saveState();
+        showToast('Статистика ошибок сброшена', 'ok');
+        render({ keepScroll: true });
+        break;
+      }
+      case 'open-keys':
+        openModal({ type: 'keys' });
+        break;
+      case 'to-top': {
+        const reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+        window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+        break;
+      }
+      case 'close-modal':
+        closeModal();
+        break;
+      default:
+        break;
+    }
+  }
+
+  function handleInput(e) {
+    const t = e.target;
+    if (t && t.id === 'cardsSearch') {
+      ui.cards.query = t.value || '';
+      updateCardsResults();
+    } else if (t && t.id === 'sumSearch') {
+      ui.summaries.query = t.value || '';
+      updateSummarySearch();
+    }
+  }
+
+  function handleChange(e) {
+    const t = e.target;
+    if (!t) return;
+    if (t.id === 'cardsTopic') {
+      ui.cards.topic = t.value || 'all';
+      if (ui.cards.ticket !== 'all') {
+        const g = TICKET_GROUPS.find(x => String(x.ticket) === String(ui.cards.ticket));
+        if (!g || (ui.cards.topic !== 'all' && g.topic !== ui.cards.topic)) ui.cards.ticket = 'all';
+      }
+      updateCardsResults();
+      syncTicketEntry();
+    } else if (t.id === 'cardsTicket') {
+      ui.cards.ticket = t.value || 'all';
+      updateCardsResults();
+      syncTicketEntry();
+    }
+  }
+
+  function isTypingTarget(t) {
+    if (!t || !t.tagName) return false;
+    const tag = t.tagName.toUpperCase();
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !!t.isContentEditable;
+  }
+
+  function isInteractiveTarget(t) {
+    return !!(t && t.closest && t.closest('button, a, input, select, textarea, summary, [role="button"]'));
+  }
+
+  function clearSummarySearch() {
+    if (!ui.summaries.query) return false;
+    ui.summaries.query = '';
+    const inp = $('#sumSearch');
+    if (inp) inp.value = '';
+    updateSummarySearch();
+    return true;
+  }
+
+  function focusSummarySearch() {
+    if (activeTab !== 'summaries' || ui.summaries.view !== 'list') {
+      ui.summaries.view = 'list';
+      ui.summaries.topic = null;
+      ui.summaries.simple = false;
+      ui.summaries.hitQuery = '';
+      if (activeTab !== 'summaries') goTab('summaries');
+      else render();
+    }
+    const inp = $('#sumSearch');
+    if (inp) {
+      try { inp.focus(); } catch (err) { /* ignore */ }
+    }
+  }
+
+  function digitFromKey(e) {
+    const code = String(e.code || '');
+    let m = /^Digit([1-9])$/.exec(code);
+    if (m) return Number(m[1]);
+    m = /^Numpad([1-9])$/.exec(code);
+    if (m) return Number(m[1]);
+    const key = String(e.key || '');
+    if (/^[1-9]$/.test(key)) return Number(key);
+    return 0;
+  }
+
+  function handleKeydown(e) {
+    const key = String(e.key || '');
+    const code = String(e.code || '');
+    const target = e.target;
+    const mod = e.ctrlKey || e.metaKey;
+
+    if (ui.modal) {
+      if (key === 'Escape' || key === 'Esc') {
+        e.preventDefault();
+        closeModal();
+      }
+      return;
+    }
+    if (e.repeat) return;
+
+    if (isTypingTarget(target)) {
+      if ((key === 'Escape' || key === 'Esc') && target && target.id === 'sumSearch') {
+        if (clearSummarySearch()) e.preventDefault();
+      }
+      return;
+    }
+
+    if (mod && !e.altKey && !e.shiftKey && (code === 'KeyK' || key.toLowerCase() === 'k')) {
+      e.preventDefault();
+      focusSummarySearch();
+      return;
+    }
+
+    if (e.altKey && !e.ctrlKey && !e.metaKey) {
+      if (!e.shiftKey) {
+        let n = 0;
+        if (/^Digit[1-5]$/.test(code)) n = Number(code.slice(5));
+        else if (/^Numpad[1-5]$/.test(code)) n = Number(code.slice(6));
+        else if (/^[1-5]$/.test(key)) n = Number(key);
+        if (n >= 1 && n <= TABS.length) {
+          e.preventDefault();
+          const tab = TABS[n - 1];
+          resetTabRoot(tab);
+          goTab(tab);
+        }
+      }
+      return;
+    }
+    if (e.ctrlKey || e.metaKey) return;
+
+    if (key === '?' || (code === 'Slash' && e.shiftKey)) {
+      e.preventDefault();
+      openModal({ type: 'keys' });
+      return;
+    }
+    if (key === '/' || code === 'Slash') {
+      e.preventDefault();
+      focusSummarySearch();
+      return;
+    }
+
+    if ((key === 'Escape' || key === 'Esc') && activeTab === 'summaries' && ui.summaries.view === 'list' && ui.summaries.query) {
+      e.preventDefault();
+      clearSummarySearch();
+      return;
+    }
+
+    if (activeTab === 'cards') {
+      const view = ui.cards.view;
+      if (view === 'study' || view === 'ticket-study') {
+        const isTicket = view === 'ticket-study';
+        const tr = ui.cards.ticketRun;
+        if (isTicket ? !tr : !(ui.cards.queue && ui.cards.queue.length)) return;
+        if (key === 'Escape' || key === 'Esc') {
+          e.preventDefault();
+          if (isTicket) openTicketsList();
+          else returnToCardsList();
+          return;
+        }
+        if (key === 'ArrowLeft') {
+          e.preventDefault();
+          if (isTicket) ticketGo(-1);
+          else goCard(-1);
+          return;
+        }
+        if (key === 'ArrowRight') {
+          e.preventDefault();
+          if (isTicket) ticketGo(1);
+          else goCard(1);
+          return;
+        }
+        if (key === ' ' || code === 'Space' || key === 'Enter' || code === 'Enter' || code === 'NumpadEnter') {
+          if (isInteractiveTarget(document.activeElement)) return;
+          e.preventDefault();
+          if (isTicket) tr.revealed = !tr.revealed;
+          else ui.cards.revealed = !ui.cards.revealed;
+          render({ keepScroll: true });
+          return;
+        }
+        if (code === 'KeyK' || key.toLowerCase() === 'k') {
+          e.preventDefault();
+          if (isTicket) markTicketCard('know');
+          else markCurrentCard('know');
+          return;
+        }
+        if (code === 'KeyR' || key.toLowerCase() === 'r') {
+          e.preventDefault();
+          if (isTicket) markTicketCard('repeat');
+          else markCurrentCard('repeat');
+          return;
+        }
+        return;
+      }
+      if (key === 'Escape' || key === 'Esc') {
+        if (view === 'tickets') {
+          e.preventDefault();
+          returnToCardsList();
+          return;
+        }
+        if (view === 'ticket-done') {
+          e.preventDefault();
+          openTicketsList();
+          return;
+        }
+      }
+      return;
+    }
+
+    if (activeTab === 'quizzes' && ui.quizzes.view === 'play' && ui.quizzes.session && ui.quizzes.run) {
+      const sess = ui.quizzes.session;
+      const q = sess.questions[sess.idx];
+      if (key === 'Escape' || key === 'Esc') {
+        e.preventDefault();
+        exitQuiz();
+        return;
+      }
+      if (!sess.answered) {
+        const n = digitFromKey(e);
+        if (n >= 1 && q && n <= q.options.length) {
+          e.preventDefault();
+          answerQuiz(n - 1);
+        }
+        return;
+      }
+      if (key === 'Enter' || code === 'Enter' || code === 'NumpadEnter' || key === ' ' || code === 'Space') {
+        if (isInteractiveTarget(document.activeElement)) return;
+        e.preventDefault();
+        nextQuizQuestion();
+      }
+      return;
+    }
+
+    if (activeTab === 'drills' && ui.drills.view === 'play') {
+      const mode = ui.drills.mode;
+      if (mode === 'match') {
+        if (key === 'Escape' || key === 'Esc') {
+          e.preventDefault();
+          drillsHome();
+        }
+        return;
+      }
+      const sess = ui.drills.session;
+      if (!sess) return;
+      const q = sess.questions[sess.idx];
+      if (key === 'Escape' || key === 'Esc') {
+        e.preventDefault();
+        exitDrill();
+        return;
+      }
+      if (!sess.answered) {
+        const n = digitFromKey(e);
+        if (n >= 1 && q) {
+          if (mode === 'spot' && n <= q.options.length) {
+            e.preventDefault();
+            answerDrill(n - 1);
+          } else if (mode === 'blitz' && (n === 1 || n === 2)) {
+            e.preventDefault();
+            answerDrill(n === 1 ? 1 : 0);
+          }
+        }
+        return;
+      }
+      if (key === 'Enter' || code === 'Enter' || code === 'NumpadEnter' || key === ' ' || code === 'Space') {
+        if (isInteractiveTarget(document.activeElement)) return;
+        e.preventDefault();
+        nextDrillQuestion();
+      }
+    }
+  }
+
+  let touchStartInfo = null;
+
+  function isHorizontalScrollTarget(target) {
+    if (!target || !target.closest) return false;
+    if (target.closest('input, textarea, select')) return true;
+    const ce = target.closest('[contenteditable]');
+    if (ce && ce.isContentEditable) return true;
+    if (target.closest('.table-wrap, .formula-box, .katex-display, .math-block, pre')) return true;
+    const tabbar = target.closest('.tabbar');
+    if (tabbar) {
+      const inner = tabbar.querySelector('.tabbar-inner') || tabbar;
+      if (inner.scrollWidth > inner.clientWidth + 1 || tabbar.scrollWidth > tabbar.clientWidth + 1) return true;
+    }
+    let el = target.nodeType === 1 ? target : target.parentElement;
+    while (el && el !== document.body && el !== document.documentElement) {
+      if (el.scrollWidth > el.clientWidth + 1) {
+        let ox = '';
+        try { ox = window.getComputedStyle(el).overflowX; } catch (err) { ox = ''; }
+        if (ox === 'auto' || ox === 'scroll') return true;
+      }
+      el = el.parentElement;
+    }
+    return false;
+  }
+
+  function handleTouchStart(e) {
+    touchStartInfo = null;
+    if (ui.modal) return;
+    if (!e.touches || e.touches.length !== 1) return;
+    if (activeTab !== 'cards') return;
+    const view = ui.cards.view;
+    if (view !== 'study' && view !== 'ticket-study') return;
+    const t = e.touches[0];
+    touchStartInfo = { x: t.clientX, y: t.clientY, time: Date.now(), target: e.target };
+  }
+
+  function handleTouchEnd(e) {
+    const s = touchStartInfo;
+    touchStartInfo = null;
+    if (!s || ui.modal) return;
+    if (activeTab !== 'cards') return;
+    const view = ui.cards.view;
+    if (view !== 'study' && view !== 'ticket-study') return;
+    if (e.touches && e.touches.length > 0) return;
+    if (!e.changedTouches || e.changedTouches.length !== 1) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - s.x;
+    const dy = t.clientY - s.y;
+    const dt = Date.now() - s.time;
+    if (dt >= 700) return;
+    if (Math.abs(dx) < 60) return;
+    if (Math.abs(dx) <= 1.6 * Math.abs(dy)) return;
+    if (isHorizontalScrollTarget(s.target) || isHorizontalScrollTarget(e.target)) return;
+    const forward = dx < 0;
+    if (view === 'ticket-study') {
+      if (!ui.cards.ticketRun) return;
+      ticketGo(forward ? 1 : -1);
+    } else {
+      if (!ui.cards.queue || !ui.cards.queue.length) return;
+      goCard(forward ? 1 : -1);
+    }
+  }
+
+  let toTopBtn = null;
+
+  function ensureToTop() {
+    if (toTopBtn && document.body.contains(toTopBtn)) return;
+    toTopBtn = document.createElement('button');
+    toTopBtn.type = 'button';
+    toTopBtn.className = 'to-top';
+    toTopBtn.setAttribute('data-action', 'to-top');
+    toTopBtn.setAttribute('aria-label', 'Наверх');
+    toTopBtn.setAttribute('title', 'Наверх');
+    toTopBtn.innerHTML = svg('<path d="M12 19V5M6 11l6-6 6 6"/>');
+    document.body.appendChild(toTopBtn);
+  }
+
+  function updateToTop() {
+    ensureToTop();
+    if (!toTopBtn) return;
+    const visible = (window.scrollY || 0) > 600 && !ui.modal;
+    const aboveNav = activeTab === 'cards' && !!document.querySelector('#app .card-nav');
+    toTopBtn.classList.toggle('is-visible', visible);
+    toTopBtn.classList.toggle('is-above-nav', aboveNav);
+    toTopBtn.setAttribute('aria-hidden', visible ? 'false' : 'true');
+    toTopBtn.tabIndex = visible ? 0 : -1;
+  }
+
+  function handleHashChange() {
+    if (ui.modal) closeModal();
+    const tab = tabFromHash();
+    if (tab === activeTab) return;
+    activeTab = tab;
+    updateNav();
+    render();
+  }
+
+  function startLabClock() {
+    const el = $('#labTime');
+    if (!el) return;
+    const pad = n => (n < 10 ? '0' : '') + n;
+    const tick = () => {
+      const now = new Date();
+      el.textContent = pad(now.getHours()) + ':' + pad(now.getMinutes());
+    };
+    tick();
+    setInterval(tick, 30000);
+  }
+
+  function handleToggle(e) {
+    const t = e.target;
+    if (t && t.classList && t.classList.contains('sum-toc')) ui.summaries.tocOpen = !!t.open;
+  }
+
+  function init() {
+    activeTab = tabFromHash();
+    updateNav();
+    updateHeader(false);
+    startLabClock();
+    render();
+    ensureToTop();
+    updateToTop();
+    window.addEventListener('hashchange', handleHashChange);
+    document.addEventListener('click', handleClick);
+    document.addEventListener('input', handleInput);
+    document.addEventListener('change', handleChange);
+    document.addEventListener('keydown', handleKeydown);
+    document.addEventListener('toggle', handleToggle, true);
+    document.addEventListener('touchstart', handleTouchStart, { passive: true });
+    document.addEventListener('touchend', handleTouchEnd, { passive: true });
+    window.addEventListener('scroll', updateToTop, { passive: true });
+    window.addEventListener('resize', updateToTop);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
