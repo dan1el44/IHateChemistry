@@ -203,6 +203,8 @@
     thumbDown: svg('<path d="M17 13.5v-9h3a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-3zM17 13.5l-4.3 7a1.7 1.7 0 0 1-2.9-1.7l1.2-5.3H5.6a2 2 0 0 1-2-2.4l1.2-5.9A2.4 2.4 0 0 1 7.1 3.5H17"/>'),
     circleCheck: svg('<circle cx="12" cy="12" r="9"/><path d="M8 12.4l2.7 2.7L16.2 9.4"/>'),
     circleX: svg('<circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/>'),
+    circle: svg('<circle cx="12" cy="12" r="9"/>'),
+    clock: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7.5V12l3 2"/>'),
     info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="8" r=".9" fill="currentColor" stroke="none"/>'),
     copy: svg('<rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.8A2.3 2.3 0 0 0 13.2 4.5H6.8A2.3 2.3 0 0 0 4.5 6.8v6.4a2.3 2.3 0 0 0 2.3 2.3h1.7"/>'),
     upload: svg('<path d="M12 16V4M7.5 8.5L12 4l4.5 4.5M4.5 19.5h15"/>'),
@@ -483,6 +485,378 @@
   }
 
   // ======================================================================
+  // 3b. Маршрут: этапы, темы и входная диагностика
+  // ======================================================================
+
+  const DIAGNOSTIC_LEVELS = [
+    { key: 'novice', min: 0, max: 3, label: 'Новичок', note: 'Пока стоит восстановить базу: начни с фундамента и двигайся по порядку — строение вещества, стехиометрия, растворы.' },
+    { key: 'basic', min: 4, max: 7, label: 'Базовый', note: 'База уже складывается. Двигайся по маршруту и в первую очередь закрой темы, где диагностика нашла ошибки.' },
+    { key: 'confident', min: 8, max: 10, label: 'Уверенный', note: 'Основы в целом уверенные. Можно быстрее перейти к темам с пробелами и к специальным разделам.' },
+    { key: 'advanced', min: 11, max: 12, label: 'Продвинутый', note: 'Почти всё отвечено верно. Проверь оставшиеся темы и переходи к практике и экзаменационному миксу.' },
+  ];
+
+  // Вопросы собраны из квизов сайта и сверены с конспектами и карточками.
+  // correct_index — индекс правильного варианта в массиве options (0..3).
+  const DIAGNOSTIC_QUESTIONS = [
+    {
+      id: 'diag-01',
+      topic: 'Строение вещества и химическая связь',
+      difficulty: 'Средняя',
+      question: 'Почему 4s-подуровень заполняется раньше 3d, хотя главное квантовое число у него больше?',
+      options: [
+        'По правилу Клечковского энергия растёт с суммой $n+l$: у 4s сумма 4, у 3d — 5',
+        's-орбитали всегда вмещают больше электронов',
+        '3d-подуровень запрещён принципом Паули',
+        'Электроны всегда заполняют подуровни в порядке роста $n$',
+      ],
+      correct_index: 0,
+      explanation: 'Первое правило Клечковского: сначала заполняется подуровень с меньшей суммой $n+l$; при равных суммах — с меньшим $n$. У 4s это $4+0=4$, у 3d — $3+2=5$, поэтому 4s идёт раньше.',
+      source: 'Конспект «Строение вещества и химическая связь», раздел «Порядок заполнения орбиталей. Правила Клечковского. Проскок электронов»; карточка «Билет 3. Порядок заполнения электронами энергетических уровней и подуровней. Орбиталь. Правила В. М. Клечковского. Проскок электронов. Семейства элементов» (photo_4_2026-12-14_22-03-34.jpg)',
+    },
+    {
+      id: 'diag-02',
+      topic: 'Стехиометрия',
+      difficulty: 'Базовая',
+      question: 'Три образца $\\mathrm{CO_2}$ разной массы (123 г, 50,5 г, 88,6 г) дают одинаковое $m(\\mathrm{O})/m(\\mathrm{C}) = 2{,}66$. Какой закон это демонстрирует?',
+      options: [
+        'Закон кратных отношений',
+        'Закон эквивалентов',
+        'Закон постоянства состава',
+        'Правило фаз',
+      ],
+      correct_index: 2,
+      explanation: 'В одном и том же соединении отношение масс элементов постоянно и не зависит от массы образца — это закон постоянства состава. Закон кратных отношений сравнивал бы разные соединения, например $\\mathrm{CO}$ и $\\mathrm{CO_2}$.',
+      source: 'Конспект «Стехиометрия», раздел «Закон постоянства состава (закон Пруста)»; карточка «Билет 13. Стехиометрические законы химии и особенности их применения в кристаллах» (photo_12_2026-12-14_22-03-23.jpg)',
+    },
+    {
+      id: 'diag-03',
+      topic: 'Стехиометрия',
+      difficulty: 'Повышенная',
+      question: 'Какое утверждение о бертоллидах (соединениях переменного состава) верно?',
+      options: [
+        'Их состав задаётся условиями синтеза, поэтому законы постоянства состава, эквивалентов и простых кратных отношений в классической форме к ним неприменимы без указания состава образца',
+        'Их состав не зависит от условий синтеза',
+        'Для них все стехиометрические законы выполняются точнее, чем для газов',
+        'Они существуют только в газовой фазе',
+      ],
+      correct_index: 0,
+      explanation: 'Состав бертоллидов задаётся условиями синтеза (концентрацией и типом дефектов, температурой, давлением), поэтому постоянные целочисленные стехиометрические отношения для них не выполняются; эквивалентная масса фазы зависит от состава образца.',
+      source: 'Конспект «Стехиометрия», раздел «Границы применимости: стехиометрические соединения и фазы переменного состава»; карточка «Билет 13. Стехиометрические законы химии и особенности их применения в кристаллах» (photo_12_2026-12-14_22-03-23.jpg)',
+    },
+    {
+      id: 'diag-04',
+      topic: 'Растворы',
+      difficulty: 'Базовая',
+      question: 'Почему моляльная концентрация не зависит от температуры, а молярная — зависит?',
+      options: [
+        'Молярность измеряется в граммах, моляльность — в молях',
+        'Моляльность отнесена к объёму, молярность — к массе',
+        'Обе не зависят от температуры',
+        'Моляльность отнесена к массе растворителя (масса при нагревании не меняется), молярность — к объёму раствора (объём меняется)',
+      ],
+      correct_index: 3,
+      explanation: '$C_m$ — моль на 1000 г растворителя; $C_M$ — моль на литр раствора. Масса растворителя при нагревании не меняется, а объём раствора расширяется, поэтому молярная концентрация зависит от температуры.',
+      source: 'Конспект «Растворы», раздел «Растворы и способы выражения концентрации»; карточка «Молярная, моляльная и нормальная концентрации. Титр (продолжение темы «Растворы»)» (photo_49_2026-12-14_22-03-23.jpg)',
+    },
+    {
+      id: 'diag-05',
+      topic: 'Химическая термодинамика',
+      difficulty: 'Базовая',
+      question: 'Почему теплота и работа не являются функциями состояния?',
+      options: [
+        'Они равны нулю в любом круговом процессе',
+        'Это не запасы энергии, а способы её передачи; их величины зависят от пути процесса',
+        'Они не зависят от пути процесса',
+        'Они определяются только температурой системы',
+      ],
+      correct_index: 1,
+      explanation: 'Функция состояния зависит только от состояния системы. Теплота и работа характеризуют процесс передачи энергии (беспорядочной и упорядоченной) и зависят от пути перехода.',
+      source: 'Конспект «Химическая термодинамика», раздел «Параметры состояния и функции состояния»; карточка «Билет 14. Предмет и задачи химической термодинамики. Система, фаза, компонент, параметры состояния. Функции состояния: внутренняя энергия и энтальпия. Теплота и работа различных процессов. Работа расширения 1 моля идеального газа» (photo_13_2026-12-14_22-03-23.jpg)',
+    },
+    {
+      id: 'diag-06',
+      topic: 'Химическая термодинамика',
+      difficulty: 'Повышенная',
+      question: 'Закон Кирхгофа: чему равен температурный коэффициент теплового эффекта при $p = \\mathrm{const}$?',
+      options: [
+        '$d(\\Delta H)/dT = \\Delta C_V$',
+        '$d(\\Delta H)/dT = \\Delta S$',
+        '$d(\\Delta H)/dT = \\Delta C_p$ — изменению теплоёмкости системы в ходе реакции',
+        '$d(\\Delta H)/dT = \\Delta H / T$',
+      ],
+      correct_index: 2,
+      explanation: 'При $p = \\mathrm{const}$ закон Кирхгофа связывает температурный коэффициент энтальпии с изменением теплоёмкости при постоянном давлении: $d(\\Delta H)/dT = \\Delta C_p$. Для внутренней энергии при $V = \\mathrm{const}$ аналогично $d(\\Delta U)/dT = \\Delta C_V$.',
+      source: 'Конспект «Химическая термодинамика», раздел «Закон Кирхгофа»; карточка «Закон Кирхгофа. Расчёт ΔH и ΔU при разных температурах (продолжение билета 16)» (photo_18_2026-12-14_22-03-23.jpg)',
+    },
+    {
+      id: 'diag-07',
+      topic: 'Химическое равновесие',
+      difficulty: 'Средняя',
+      question: 'Реакция эндотермическая ($\\Delta H^\\circ > 0$). Что происходит с $K_p$ при нагревании по изобаре Вант-Гоффа $\\dfrac{d\\ln K_p}{dT} = \\dfrac{\\Delta H^\\circ}{RT^2}$?',
+      options: [
+        '$K_p$ меняет знак',
+        '$K_p$ падает — равновесие смещается к исходным веществам',
+        '$K_p$ растёт — равновесие смещается к продуктам',
+        '$K_p$ не зависит от температуры',
+      ],
+      correct_index: 2,
+      explanation: 'При $\\Delta H^\\circ > 0$ производная $d\\ln K_p/dT$ положительна: с ростом температуры $K_p$ увеличивается, и равновесие смещается в сторону продуктов. Для экзотермической реакции знак противоположный.',
+      source: 'Конспект «Химическое равновесие», раздел «Температурная зависимость константы равновесия. Уравнения Вант-Гоффа»; карточка «Изотерма химической реакции Вант-Гоффа. Уравнения изобары и изохоры (продолжение билета 20)» (photo_24_2026-12-14_22-03-23.jpg)',
+    },
+    {
+      id: 'diag-08',
+      topic: 'Фазовые равновесия и диаграммы состояния',
+      difficulty: 'Средняя',
+      question: 'Сколько степеней свободы в тройной точке воды и почему она называется нонвариантной?',
+      options: [
+        '$C = 1$: можно менять только давление',
+        '$C = 1 - 3 + 2 = 0$: нельзя менять ни $T$, ни $p$, не нарушив трёхфазное равновесие',
+        '$C = 2$: температура и давление произвольны',
+        '$C = 3$: можно менять температуру, давление и состав',
+      ],
+      correct_index: 1,
+      explanation: 'В тройной точке воды сосуществуют три фазы: лёд, жидкая вода и пар. Для одного компонента ($K = 1$) и трёх фаз ($\\Phi = 3$) правило фаз Гиббса даёт $C = 1 - 3 + 2 = 0$: равновесие возможно только при строго определённых $T$ и $p$ (около +0,01 °C и 4,6 мм рт. ст.).',
+      source: 'Конспект «Фазовые равновесия и диаграммы состояния», раздел «Диаграмма состояния воды»; карточка «Физико-химический анализ. Правило фаз. Диаграмма состояния воды» (photo_28_2026-12-14_22-03-23.jpg)',
+    },
+    {
+      id: 'diag-09',
+      topic: 'Химическая кинетика',
+      difficulty: 'Повышенная',
+      question: 'Для экзотермической реакции ($\\Delta H < 0$) как соотносятся энергии активации прямой $E_1$ и обратной $E_2$ реакций?',
+      options: [
+        '$E_1 = E_2$ всегда',
+        '$E_1 > E_2$',
+        '$E_1 + E_2 = \\Delta H$',
+        '$E_1 < E_2$: уровень продуктов ниже уровня исходных, $E_2 - E_1 = |\\Delta H|$',
+      ],
+      correct_index: 3,
+      explanation: 'У экзотермической реакции продукты лежат ниже исходных по энергии. Прямой реакции нужно меньше энергии, чем обратной: $E_1 < E_2$, причём разность энергий активации равна модулю теплового эффекта: $E_2 - E_1 = |\\Delta H|$.',
+      source: 'Конспект «Химическая кинетика», раздел «Энергия активации и энергетическая диаграмма»; карточка «Физический смысл энергии активации. Графический и аналитический расчёт энергии активации (продолжение темы «Химическая кинетика»)» (photo_44_2026-12-14_22-03-23.jpg)',
+    },
+    {
+      id: 'diag-10',
+      topic: 'Электрохимия',
+      difficulty: 'Средняя',
+      question: 'Стандартные потенциалы: $e^0_{\\mathrm{Zn^{2+}/Zn}} = -0{,}763$ В, $e^0_{\\mathrm{Cu^{2+}/Cu}} = +0{,}34$ В. Чему равна стандартная ЭДС элемента Даниэля–Якоби?',
+      options: [
+        '$1{,}103$ В',
+        '$0{,}763$ В',
+        '$0{,}423$ В',
+        '$-1{,}103$ В',
+      ],
+      correct_index: 0,
+      explanation: '$E^0 = e^0_{\\text{катода}} - e^0_{\\text{анода}} = 0{,}34 - (-0{,}763) = 1{,}103$ В. ЭДС гальванического элемента всегда положительна.',
+      source: 'Конспект «Электрохимия», раздел «Гальванический элемент. Элемент Даниэля–Якоби»; карточка «Потенциал водородного электрода и ЭДС медно-цинкового элемента (продолжение темы «Электродные потенциалы»)» (photo_75_2026-12-14_22-03-24.jpg)',
+    },
+    {
+      id: 'diag-11',
+      topic: 'Химия твёрдого тела',
+      difficulty: 'Средняя',
+      question: 'Почему кратность ОЦК-ячейки равна 2, а ГЦК-ячейки — 4?',
+      options: [
+        'Считают структурные доли: 8 вершин по 1/8 плюс центр дают 2; 8 вершин по 1/8 плюс 6 граней по 1/2 дают 4',
+        'В ОЦК частицы вдвое мельче, поэтому их вдвое меньше',
+        'Кратность равна координационному числу, делённому на 4',
+        'Просто считают все частицы на рисунке: в ОЦК их 2, в ГЦК 4',
+      ],
+      correct_index: 0,
+      explanation: 'Вершинная частица принадлежит восьми ячейкам (доля 1/8), гранецентрированная — двум (доля 1/2). Поэтому для ОЦК $8 \\cdot 1/8 + 1 = 2$, а для ГЦК $8 \\cdot 1/8 + 6 \\cdot 1/2 = 4$.',
+      source: 'Конспект «Химия твёрдого тела», раздел «Пространственная решётка: базис, координационное число, кратность»; карточка «Билет 10. Сложные пространственные решётки на примере решёток кубической сингонии. Координационное число, кратность, базис. Плотность упаковки частиц в кристаллах. Плотнейшие решётки. Междоузлия» (photo_6_2026-12-14_22-03-23.jpg)',
+    },
+    {
+      id: 'diag-12',
+      topic: 'Коллоидная химия',
+      difficulty: 'Базовая',
+      question: 'Чем адсорбция принципиально отличается от абсорбции?',
+      options: [
+        'Это синонимы, различие только в написании',
+        'Адсорбция идёт только в газах, абсорбция — только в жидкостях',
+        'Адсорбция — поглощение всем объёмом, абсорбция — накопление на поверхности',
+        'Адсорбция — накопление вещества на границе раздела фаз, абсорбция — поглощение всем объёмом вещества',
+      ],
+      correct_index: 3,
+      explanation: 'Адсорбция — поверхностное явление: концентрация вещества на границе раздела фаз выше, чем в объёме. Абсорбция — объёмное поглощение: вещество диффундирует вглубь и распределяется по всему поглотителю.',
+      source: 'Конспект «Коллоидная химия», раздел «Адсорбция: основные понятия»; карточка «Адсорбция и абсорбция» (photo_100_2026-12-14_22-03-24.jpg)',
+    },
+  ];
+
+  const ROUTE_STAGES = [
+    {
+      id: 'foundation',
+      no: '1',
+      title: 'Фундамент',
+      lead: 'Основа всей программы: из чего состоит вещество, как считать его количества и как оно ведёт себя в растворе.',
+    },
+    {
+      id: 'laws',
+      no: '2',
+      title: 'Законы и превращения',
+      lead: 'Движущие силы и скорость превращений: энергетика, равновесие, фазовые переходы и кинетика.',
+    },
+    {
+      id: 'special',
+      no: '3',
+      title: 'Специальные разделы',
+      lead: 'Прикладные ветви общей химии, которые опираются на первые два этапа: электрохимия, кристаллы и коллоиды.',
+    },
+  ];
+
+  const ROUTE_STEPS = [
+    {
+      topic: 'Строение вещества и химическая связь',
+      stage: 0,
+      why: 'Старт всей программы: электронное строение атома и химическая связь объясняют, из чего состоят вещества и почему они вступают в реакции. На этих представлениях держатся периодичность, свойства растворов и кристаллов.',
+      skills: [
+        'Записывать электронные конфигурации по правилам Клечковского и объяснять проскок электрона.',
+        'Различать ионную, ковалентную, донорно-акцепторную и водородную связь.',
+        'Объяснять σ- и π-связи, полярность молекул и межмолекулярные взаимодействия.',
+      ],
+      drill: { mode: 'blitz' },
+    },
+    {
+      topic: 'Стехиометрия',
+      stage: 0,
+      why: 'Строение вещества отвечает «из чего», а стехиометрия — «сколько». Законы постоянства состава, эквивалентов и кратных отношений переводят состав в массы и моли; без них не посчитать ни тепловой эффект, ни концентрацию.',
+      skills: [
+        'Применять законы постоянства состава, эквивалентов и простых кратных отношений.',
+        'Различать дальтониды и бертоллиды и понимать границы применимости законов.',
+        'Пересчитывать массу, количество вещества и эквиваленты.',
+      ],
+      drill: { mode: 'spot' },
+    },
+    {
+      topic: 'Растворы',
+      stage: 0,
+      why: 'Растворы — среда большинства реакций. Здесь стехиометрия соединяется с физической химией: концентрации, коллигативные свойства, электролиты, pH и гидролиз. Эти расчёты понадобятся в равновесии, электрохимии и коллоидной химии.',
+      skills: [
+        'Пересчитывать молярную, моляльную, нормальную концентрации и титр.',
+        'Применять законы Рауля, Генри и Вант-Гоффа для свойств растворов.',
+        'Объяснять диссоциацию электролитов, pH и гидролиз солей.',
+      ],
+      drill: { mode: 'match' },
+    },
+    {
+      topic: 'Химическая термодинамика',
+      stage: 1,
+      why: 'После количественных расчётов стехиометрии и свойств растворов термодинамика отвечает, выгодна ли реакция энергетически и в какую сторону она идёт. Её ΔH, ΔS и ΔG — язык равновесия, фазовых переходов и электрохимии.',
+      skills: [
+        'Применять первое начало термодинамики и считать работу, ΔU, ΔH, Qp и QV.',
+        'Использовать закон Гесса, его следствия и закон Кирхгофа.',
+        'Оценивать направление процесса по ΔG = ΔH − TΔS и изменению энтропии.',
+      ],
+      drill: { mode: 'match' },
+    },
+    {
+      topic: 'Химическое равновесие',
+      stage: 1,
+      why: 'Термодинамика говорит, возможна ли реакция, а равновесие — где она остановится в реальной смеси. Константы Kp, Kc, KN и принцип Ле Шателье опираются на ΔG°; они нужны для фазовых диаграмм, кинетики и расчёта ЭДС.',
+      skills: [
+        'Записывать константу равновесия через давления, концентрации и мольные доли, включая гетерогенные реакции.',
+        'Связывать ΔG° с K и определять направление по изотерме Вант-Гоффа.',
+        'Применять изобару и изохору Вант-Гоффа, принцип Ле Шателье.',
+      ],
+      drill: { mode: 'spot' },
+    },
+    {
+      topic: 'Фазовые равновесия и диаграммы состояния',
+      stage: 1,
+      why: 'Равновесие между фазами — то же химическое равновесие, только вместо K речь о числе степеней свободы и составе фаз. Правило фаз Гиббса, кривые охлаждения и правило рычага опираются на уже знакомые ΔG, T и p.',
+      skills: [
+        'Применять правило фаз Гиббса C = K − Φ + Π и считать степени свободы.',
+        'Читать диаграммы плавкости: эвтектика, перитектика, твёрдые растворы, соединения.',
+        'Определять состав и массы фаз по правилу рычага; объяснять ликвацию и отжиг.',
+      ],
+      drill: { mode: 'blitz' },
+    },
+    {
+      topic: 'Химическая кинетика',
+      stage: 1,
+      why: 'Равновесие отвечает «куда», а кинетика — «как быстро». Порядок реакции, период полупревращения, энергия активации и катализ связывают термодинамику с реальной скоростью; сюда же примыкают принцип Ле Шателье и диффузия.',
+      skills: [
+        'Различать молекулярность и порядок реакции, интегрировать кинетические уравнения 1–3-го порядков.',
+        'Определять порядок по периоду полупревращения и рассчитывать Ea по Аррениусу.',
+        'Объяснять катализ, кинетическую и диффузионную области гетерогенных процессов.',
+      ],
+      drill: { mode: 'spot' },
+    },
+    {
+      topic: 'Электрохимия',
+      stage: 2,
+      why: 'Электрохимия превращает химическую реакцию в электрический ток и обратно. Здесь сходятся равновесие (уравнение Нернста, K и ΔG), кинетика (перенапряжение) и растворы (электропроводность, ионы). Это первый специальный раздел после общей базы.',
+      skills: [
+        'Считать электропроводность, степень диссоциации и электродные потенциалы по Нернсту.',
+        'Определять анод, катод, направление тока и ЭДС гальванического элемента.',
+        'Записывать электролиз, применять законы Фарадея, объяснять перенапряжение и коррозию.',
+      ],
+      drill: { mode: 'spot' },
+    },
+    {
+      topic: 'Химия твёрдого тела',
+      stage: 2,
+      why: 'От газовых равновесий и растворов переходим к упорядоченному твёрдому веществу. Кристаллическая решётка, её симметрия, плотность упаковки и дефекты объясняют свойства материалов; здесь опираемся на строение атома, стехиометрию и фазовые диаграммы.',
+      skills: [
+        'Различать пространственную и кристаллическую решётки, сингонии и классы симметрии.',
+        'Считать кратность, координационное число и плотность упаковки ОЦК и ГЦК.',
+        'Различать типы решёток, дефекты Шоттки и Френкеля, твёрдые растворы внедрения и замещения.',
+      ],
+      drill: { mode: 'match' },
+    },
+    {
+      topic: 'Коллоидная химия',
+      stage: 2,
+      why: 'Завершающий раздел — о дисперсных системах и поверхности раздела фаз. Он опирается на растворы (ионы, электролиты), термодинамику (поверхностная энергия Гиббса) и свойства твёрдых частиц. Здесь видно, как изученные законы работают на границе фаз.',
+      skills: [
+        'Объяснять поверхностное натяжение, уравнение Лапласа и адсорбцию, в том числе ПАВ.',
+        'Классифицировать дисперсные системы и описывать строение коллоидной частицы.',
+        'Связывать свойства золей с устойчивостью, коагуляцией и электролитами.',
+      ],
+      drill: { mode: 'spot' },
+    },
+  ];
+
+  const ROUTE_STEP_BY_TOPIC = new Map(ROUTE_STEPS.map(s => [s.topic, s]));
+  const DRILL_TITLES = {
+    spot: 'Найди косяк в конспекте',
+    blitz: 'Блиц от Альмяшевой: Верно / Неверно',
+    match: 'Формулы и сдвиги',
+  };
+
+  function diagnosticLevel(correct) {
+    const c = clampInt(correct, 0, DIAGNOSTIC_QUESTIONS.length, 0);
+    for (const lv of DIAGNOSTIC_LEVELS) if (c >= lv.min && c <= lv.max) return lv;
+    return DIAGNOSTIC_LEVELS[0];
+  }
+
+  function normalizeDiagnostic(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !Array.isArray(raw.answers)) return null;
+    const byId = new Map();
+    for (const a of raw.answers) {
+      if (!a || typeof a !== 'object') continue;
+      const q = DIAGNOSTIC_QUESTIONS.find(x => x.id === a.id);
+      if (!q) continue;
+      if (a.selected === null || a.selected === undefined || a.selected === '') continue;
+      const sel = Number(a.selected);
+      if (!Number.isInteger(sel) || sel < 0 || sel >= q.options.length) return null;
+      byId.set(q.id, sel);
+    }
+    const answers = [];
+    for (const q of DIAGNOSTIC_QUESTIONS) {
+      if (!byId.has(q.id)) return null;
+      const selected = byId.get(q.id);
+      answers.push({ id: q.id, selected, correct: selected === q.correct_index });
+    }
+    const correct = answers.filter(a => a.correct).length;
+    const completedAt = clampInt(raw.completedAt, 0, 1e15, 0);
+    return {
+      completedAt,
+      correct,
+      total: DIAGNOSTIC_QUESTIONS.length,
+      level: diagnosticLevel(correct).label,
+      answers,
+    };
+  }
+
+  // ======================================================================
   // 4. Состояние и прогресс
   // ======================================================================
 
@@ -505,6 +879,7 @@
       streak: { current: 0, best: 0 },
       items: {},
       ticketRuns: {},
+      diagnostic: null,
       updatedAt: 0,
     };
   }
@@ -595,6 +970,7 @@
         lastAt: clampInt(x.lastAt, 0, 1e15, 0),
       };
     }
+    s.diagnostic = normalizeDiagnostic(raw.diagnostic);
     if (raw.updatedAt) s.updatedAt = clampInt(raw.updatedAt, 0, 1e15, 0);
     return s;
   }
@@ -766,14 +1142,15 @@
   // 5. UI-состояние и роутер вкладок
   // ======================================================================
 
-  const TABS = ['summaries', 'cards', 'quizzes', 'drills', 'progress'];
+  const TABS = ['summaries', 'cards', 'quizzes', 'drills', 'route', 'progress'];
   let activeTab = 'summaries';
 
   const ui = {
     summaries: { view: 'list', topic: null, simple: false, query: '', hitQuery: '', tocOpen: false },
     cards: { view: 'list', query: '', topic: 'all', ticket: 'all', status: 'all', queue: [], pos: 0, revealed: false, pass: { know: 0, repeat: 0 }, listScroll: 0, ticketRun: null },
     quizzes: { view: 'home', session: null, run: null },
-    drills: { view: 'hub', mode: null, session: null, match: null },
+    drills: { view: 'hub', mode: null, session: null, match: null, topic: null },
+    route: { diag: null, skipped: false },
     progress: {},
     modal: null,
   };
@@ -805,6 +1182,9 @@
       ui.drills.mode = null;
       ui.drills.session = null;
       ui.drills.match = null;
+      ui.drills.topic = null;
+    } else if (tab === 'route') {
+      ui.route.skipped = false;
     }
   }
 
@@ -2301,20 +2681,25 @@
   // 9. Вкладка «Тренажёры»
   // ======================================================================
 
-  function startDrill(mode) {
+  function startDrill(mode, topicName) {
+    const topicFilter = topicName && topicMap.has(topicName) ? topicName : '';
     ui.drills.result = null;
     if (mode === 'match') {
-      if (!DRILL_MATCH.length) { showToast('Пары для тренажёра не найдены'); return; }
+      const hasPairs = DRILL_MATCH.some(d => !topicFilter || d.topic === topicFilter);
+      if (!hasPairs) { showToast('Пары для тренажёра не найдены'); return; }
       ui.drills.mode = 'match';
       ui.drills.view = 'play';
+      ui.drills.topic = topicFilter || null;
       ui.drills.session = null;
-      ui.drills.match = createMatchState();
+      ui.drills.match = createMatchState(topicFilter);
       goTab('drills');
       return;
     }
     const bank = mode === 'spot' ? DRILL_SPOT : (mode === 'blitz' ? DRILL_BLITZ : []);
     if (!bank.length) { showToast('Вопросы тренажёра не найдены'); return; }
-    const picked = sample(bank.map((d, i) => ({ d, i })), Math.min(DRILL_ROUND_SIZE, bank.length));
+    const candidates = bank.map((d, i) => ({ d, i })).filter(p => !topicFilter || p.d.topic === topicFilter);
+    if (!candidates.length) { showToast('Для этой темы вопросы тренажёра не найдены'); return; }
+    const picked = sample(candidates, Math.min(DRILL_ROUND_SIZE, candidates.length));
     let questions;
     if (mode === 'spot') {
       questions = picked.map(p => {
@@ -2341,6 +2726,7 @@
     }
     ui.drills.mode = mode;
     ui.drills.view = 'play';
+    ui.drills.topic = topicFilter || null;
     ui.drills.session = { questions, idx: 0, correct: 0, answered: false, selected: null, xpEarned: 0 };
     ui.drills.match = null;
     goTab('drills');
@@ -2351,6 +2737,7 @@
     ui.drills.mode = null;
     ui.drills.session = null;
     ui.drills.match = null;
+    ui.drills.topic = null;
     ui.drills.result = null;
     render();
     window.scrollTo(0, 0);
@@ -2605,6 +2992,7 @@
         </div>
         <h2 class="result-title">Раунд завершён!</h2>
         <p class="result-sub">${escapeHtml(title)}</p>
+        ${ui.drills.topic ? `<p class="result-sub">Тема: ${escapeHtml(ui.drills.topic)}</p>` : ''}
         <p class="result-sub"><b>${r.correct} из ${r.total}</b> верно · заработано <b>+${r.xpEarned} XP</b></p>
         <div class="done-stats">
           <span class="stat-chip">Серия сейчас: <b>${state.streak.current}</b></span>
@@ -2620,9 +3008,14 @@
 
   // ---------- Тренажёр «Формулы и сдвиги» ----------
 
-  function createMatchState() {
+  function createMatchState(topicName) {
+    const topicFilter = topicName && topicMap.has(topicName) ? topicName : '';
+    const allIds = DRILL_MATCH.map((d, i) => ({ d, i }))
+      .filter(p => !topicFilter || p.d.topic === topicFilter)
+      .map(p => p.i);
     const m = {
-      pool: shuffle(DRILL_MATCH.map((_, i) => i)),
+      allIds,
+      pool: shuffle(allIds),
       batch: [],
       leftOrder: [],
       rightOrder: [],
@@ -2640,7 +3033,7 @@
   }
 
   function drawMatchBatch(m) {
-    const allIds = DRILL_MATCH.map((_, i) => i);
+    const allIds = Array.isArray(m.allIds) && m.allIds.length ? m.allIds : DRILL_MATCH.map((_, i) => i);
     const size = Math.min(MATCH_BATCH_SIZE, allIds.length);
     const batch = [];
     while (batch.length < size) {
@@ -2795,8 +3188,8 @@
         </div>
       </div>
       <div class="play-meta">
-        <span class="eyebrow">Формулы и сдвиги</span>
-        <span class="hint">${countWord(DRILL_MATCH.length, 'пара', 'пары', 'пар')} в колоде</span>
+        <span class="eyebrow">Формулы и сдвиги${ui.drills.topic ? ' · ' + escapeHtml((topicMap.get(ui.drills.topic) || { short: ui.drills.topic }).short) : ''}</span>
+        <span class="hint">${ui.drills.topic ? countWord(m.allIds && m.allIds.length ? m.allIds.length : DRILL_MATCH.length, 'пара', 'пары', 'пар') + ' по теме' : countWord(DRILL_MATCH.length, 'пара', 'пары', 'пар') + ' в колоде'}</span>
       </div>
       <p class="hot-hint"><span><kbd class="kbd">Esc</kbd> к тренажёрам</span></p>
       <div class="panel match-panel">
@@ -2824,7 +3217,600 @@
   }
 
   // ======================================================================
-  // 10. Вкладка «Прогресс»
+  // 10. Вкладка «Маршрут»: готовность, рекомендации и диагностика
+  // ======================================================================
+
+  function routeStatusFromReadiness(readiness) {
+    if (readiness >= 100) return { key: 'done', label: 'Пройдено', icon: ICON.circleCheck };
+    if (readiness > 0) return { key: 'progress', label: 'В процессе', icon: ICON.clock };
+    return { key: 'todo', label: 'Не начато', icon: ICON.circle };
+  }
+
+  function diagnosticTopicResults(diag) {
+    const byTopic = new Map();
+    if (!diag) return byTopic;
+    for (const step of ROUTE_STEPS) byTopic.set(step.topic, { topic: step.topic, total: 0, correct: 0, items: [] });
+    const answerById = new Map((diag.answers || []).map(a => [a.id, a]));
+    for (const q of DIAGNOSTIC_QUESTIONS) {
+      const ans = answerById.get(q.id);
+      if (!ans) continue;
+      let g = byTopic.get(q.topic);
+      if (!g) { g = { topic: q.topic, total: 0, correct: 0, items: [] }; byTopic.set(q.topic, g); }
+      g.total++;
+      if (ans.correct) g.correct++;
+      g.items.push({ q, ans });
+    }
+    return byTopic;
+  }
+
+  function routeExamAction() {
+    return {
+      kind: 'exam',
+      topic: 'mix',
+      action: 'start-quiz',
+      verb: 'Пройти экзаменационный микс',
+      note: '15 случайных вопросов по всему курсу — проверка перед экзаменом.',
+    };
+  }
+
+  function routeActionForKind(kind, row) {
+    const t = row.t;
+    const st = row.st;
+    const drillMode = row.step.drill && row.step.drill.mode ? row.step.drill.mode : 'spot';
+    const drillTitle = DRILL_TITLES[drillMode] || 'Тренажёр';
+    if (kind === 'summary') {
+      return { kind, topic: t.name, action: 'route-summary', verb: st.read ? 'Повторить конспект' : 'Прочитать конспект', note: 'Сводный конспект, ключевые формулы и типичные ошибки.' };
+    }
+    if (kind === 'cards') {
+      return { kind, topic: t.name, action: 'practice-cards', verb: 'Разобрать карточки', note: 'Отмечено «Знаю»: ' + st.known + ' из ' + st.totalCards + '.' };
+    }
+    if (kind === 'quiz') {
+      return {
+        kind, topic: t.name, action: 'practice-quiz',
+        verb: st.quizPct > 0 ? 'Улучшить результат квиза' : 'Пройти квиз по теме',
+        note: st.best ? 'Лучший результат ' + st.quizPct + '%, цель — 100%.' : 'Вопросы идут в случайном порядке, после каждого — разбор.',
+      };
+    }
+    if (kind === 'drill') {
+      return {
+        kind, topic: t.name, action: 'route-drill', mode: drillMode,
+        verb: 'Закрепить в тренажёре',
+        note: 'Тренажёр «' + drillTitle + '» по теме «' + t.name + '».',
+      };
+    }
+    return null;
+  }
+
+  function routeActionButton(item, labelHtml, cls) {
+    let attrs = 'type="button" class="' + escapeHtml(cls || 'btn btn-soft btn-sm') + '" data-action="' + escapeHtml(item.action) + '"';
+    if (item.topic) attrs += ' data-topic="' + escapeHtml(item.topic) + '"';
+    if (item.mode) attrs += ' data-mode="' + escapeHtml(item.mode) + '"';
+    return '<button ' + attrs + '>' + labelHtml + '</button>';
+  }
+
+  function routeActionLabel(item) {
+    if (item.kind === 'summary') return 'Открыть конспект';
+    if (item.kind === 'cards') return 'Открыть карточки';
+    if (item.kind === 'quiz') return 'Начать квиз';
+    if (item.kind === 'drill') return 'Начать тренажёр';
+    if (item.kind === 'exam') return 'Начать микс';
+    return 'Открыть';
+  }
+
+  function buildFirstSteps(rows, startRow, allDone) {
+    const out = [];
+    if (allDone) {
+      if (startRow && startRow.t) {
+        const dm = startRow.step.drill && startRow.step.drill.mode ? startRow.step.drill.mode : 'spot';
+        out.push({ kind: 'summary', topic: startRow.t.name, action: 'route-summary', verb: 'Повторить конспект', note: 'Освежи теорию темы, где диагностика нашла ошибки.' });
+        out.push({ kind: 'quiz', topic: startRow.t.name, action: 'practice-quiz', verb: 'Пройти квиз ещё раз', note: 'Закрепи тему, где были ошибки, на новой попытке.' });
+        out.push({ kind: 'drill', topic: startRow.t.name, mode: dm, action: 'route-drill', verb: 'Закрепить в тренажёре', note: 'Тренажёр «' + (DRILL_TITLES[dm] || 'Тренажёр') + '» по теме.' });
+      } else {
+        out.push(routeExamAction());
+      }
+      return out.slice(0, 3);
+    }
+    if (!startRow) return out;
+    const startIdx = startRow.idx;
+    for (let n = 0; n < rows.length && out.length < 3; n++) {
+      const row = rows[(startIdx + n) % rows.length];
+      if (!row || !row.t || !row.st) continue;
+      if (row.st.readiness >= 100) continue;
+      if (!row.st.read) {
+        out.push(routeActionForKind('summary', row));
+        if (out.length >= 3) break;
+      }
+      if (row.st.known < row.st.totalCards) {
+        out.push(routeActionForKind('cards', row));
+        if (out.length >= 3) break;
+      }
+      if (row.st.quizPct < 100) {
+        out.push(routeActionForKind('quiz', row));
+        if (out.length >= 3) break;
+      }
+      if (out.length < 3) out.push(routeActionForKind('drill', row));
+    }
+    if (out.length < 3) out.push(routeExamAction());
+    return out.slice(0, 3);
+  }
+
+  function getRouteInsight() {
+    const rows = ROUTE_STEPS.map((step, idx) => {
+      const t = topicMap.get(step.topic) || null;
+      const st = t ? topicStats(t) : null;
+      const status = st ? routeStatusFromReadiness(st.readiness) : { key: 'todo', label: 'Не начато', icon: ICON.circle };
+      return { step, idx, t, st, status };
+    });
+    const validRows = rows.filter(r => r.t && r.st);
+    const doneCount = validRows.filter(r => r.st.readiness >= 100).length;
+    const unpassed = validRows.filter(r => r.st.readiness < 100);
+    const overall = overallReadiness();
+    const diag = state.diagnostic || null;
+    const byTopic = diagnosticTopicResults(diag);
+    const level = diag ? diagnosticLevel(diag.correct) : null;
+    const allDone = unpassed.length === 0;
+    let startRow = null;
+    let basis = 'sequence';
+    let gapRow = null;
+    if (unpassed.length) {
+      if (diag) {
+        if (level.key === 'novice') {
+          startRow = unpassed[0];
+          basis = 'diagnostic-novice';
+        } else {
+          gapRow = unpassed.find(r => { const g = byTopic.get(r.step.topic); return !!g && g.total > 0 && g.correct < g.total; }) || null;
+          if (gapRow) { startRow = gapRow; basis = 'diagnostic-gap'; }
+          else { startRow = unpassed[0]; basis = 'sequence'; }
+        }
+      } else {
+        startRow = unpassed[0];
+      }
+    } else {
+      let reviewRow = null;
+      if (diag) {
+        for (const r of validRows) {
+          const g = byTopic.get(r.step.topic);
+          if (g && g.total > 0 && g.correct < g.total) { reviewRow = r; break; }
+        }
+      }
+      startRow = reviewRow || validRows[0] || null;
+      basis = reviewRow ? 'review' : 'complete';
+    }
+    let nextAction = null;
+    if (allDone) {
+      nextAction = routeExamAction();
+    } else if (startRow && startRow.t) {
+      const st = startRow.st;
+      if (!st.read) nextAction = routeActionForKind('summary', startRow);
+      else if (st.known < st.totalCards) nextAction = routeActionForKind('cards', startRow);
+      else if (st.quizPct < 100) nextAction = routeActionForKind('quiz', startRow);
+      else nextAction = routeActionForKind('drill', startRow);
+    }
+    const strong = validRows.filter(r => {
+      const g = byTopic.get(r.step.topic);
+      return !!g && g.total > 0 && g.correct === g.total;
+    });
+    const attention = validRows.filter(r => {
+      const g = byTopic.get(r.step.topic);
+      return !!g && g.total > 0 && g.correct < g.total;
+    });
+    const firstSteps = buildFirstSteps(rows, startRow, allDone);
+    return { rows, validRows, doneCount, total: rows.length, unpassed, overall, diag, byTopic, level, allDone, startRow, basis, gapRow, nextAction, strong, attention, firstSteps };
+  }
+
+  function routeRecommendationText(ins) {
+    const start = ins.startRow;
+    if (!start || !start.t) return 'Данных для рекомендации пока недостаточно.';
+    const stage = ROUTE_STAGES[start.step.stage] || { title: '' };
+    const base = 'Начни с этапа «' + stage.title + '» — темы «' + start.t.name + '».';
+    const readiness = 'Сейчас готовность темы — ' + start.st.readiness + '%.';
+    if (ins.allDone) {
+      if (ins.basis === 'review') {
+        return 'Все 10 тем уже пройдены. Для повторения начни с этапа «' + stage.title + '» — темы «' + start.t.name + '»: по диагностике здесь были ошибки. ' + readiness;
+      }
+      return 'Все 10 тем уже пройдены. Для повторения можно вернуться к этапу «' + stage.title + '» — теме «' + start.t.name + '» или пройти экзаменационный микс. ' + readiness;
+    }
+    if (ins.basis === 'diagnostic-novice') {
+      return base + ' ' + readiness + ' Уровень «Новичок»: двигайся по маршруту с первой непройденной темы, не перескакивая через фундамент.';
+    }
+    if (ins.basis === 'diagnostic-gap') {
+      return base + ' ' + readiness + ' Диагностика нашла пробел именно здесь — это самая ранняя из ещё не пройденных тем, где были ошибки.';
+    }
+    if (ins.diag) {
+      return base + ' ' + readiness + ' По диагностике явных пробелов в ещё не пройденных темах нет — идём по порядку программы.';
+    }
+    return base + ' ' + readiness + ' Диагностика не пройдена, поэтому рекомендация по умолчанию — первая непройденная тема маршрута.';
+  }
+
+  function routeFlowButtonHtml(row, ins, no, kind, title, detail, done, mode) {
+    const action = kind === 'summary' ? 'route-summary' : (kind === 'cards' ? 'practice-cards' : (kind === 'quiz' ? 'practice-quiz' : 'route-drill'));
+    const next = !!ins.nextAction && ins.nextAction.kind === kind && ins.nextAction.topic === row.t.name && (kind !== 'drill' || (ins.nextAction.mode || '') === (mode || ''));
+    let mark;
+    if (done) mark = `<span class="route-flow-mark is-done">${ICON.check}<span>готово</span></span>`;
+    else if (next) mark = `<span class="route-flow-mark is-next">${ICON.arrowRight}<span>следующий шаг</span></span>`;
+    else mark = `<span class="route-flow-mark is-idle" aria-hidden="true">${ICON.arrowRight}</span>`;
+    return `<li><button type="button" class="route-flow-btn${done ? ' is-done' : ''}${next ? ' is-next' : ''}" data-action="${action}" data-topic="${escapeHtml(row.t.name)}"${mode ? ` data-mode="${escapeHtml(mode)}"` : ''}>
+      <span class="route-flow-no" aria-hidden="true">${no}</span>
+      <span class="route-flow-text"><b>${escapeHtml(title)}</b><small>${escapeHtml(detail)}</small></span>
+      ${mark}
+    </button></li>`;
+  }
+
+  function routeStepHtml(row, ins) {
+    const stage = ROUTE_STAGES[row.step.stage] || { no: '?', title: '' };
+    const t = row.t;
+    const st = row.st;
+    const isRec = !!ins.startRow && ins.startRow.idx === row.idx;
+    const drill = row.step.drill || { mode: 'spot' };
+    const drillTitle = DRILL_TITLES[drill.mode] || 'Тренажёр';
+    const skills = (row.step.skills || []).map(s => `<li>${escapeHtml(s)}</li>`).join('');
+    const cardsDone = st.totalCards > 0 && st.known >= st.totalCards;
+    const quizDone = st.quizPct >= 100;
+    const flow = [
+      routeFlowButtonHtml(row, ins, 1, 'summary', 'Конспект', st.read ? 'Прочитан' : 'Ещё не прочитан', st.read),
+      routeFlowButtonHtml(row, ins, 2, 'cards', 'Карточки', 'Изучено «Знаю»: ' + st.known + ' из ' + st.totalCards, cardsDone),
+      routeFlowButtonHtml(row, ins, 3, 'quiz', 'Квиз', 'Лучший результат: ' + (st.best ? st.quizPct + '%' : '—'), quizDone),
+      routeFlowButtonHtml(row, ins, 4, 'drill', 'Тренажёр', drillTitle, false, drill.mode),
+    ].join('');
+    const criteria = [
+      { done: st.read, text: st.read ? 'Конспект прочитан' : 'Конспект ещё не прочитан' },
+      { done: cardsDone, text: 'Карточки: изучено ' + st.known + ' из ' + st.totalCards },
+      { done: quizDone, text: st.best ? 'Квиз: лучший результат ' + st.quizPct + '% из 100%' : 'Квиз: ещё не пройден' },
+    ].map(c => `<li class="${c.done ? 'is-done' : ''}"><span class="route-check-ico" aria-hidden="true">${c.done ? ICON.check : ''}</span><span>${escapeHtml(c.text)}</span></li>`).join('');
+    return `<article class="route-step${isRec ? ' is-recommended' : ''}" id="route-step-${row.idx + 1}" aria-labelledby="route-step-title-${row.idx + 1}">
+      <header class="route-step-head">
+        <span class="route-step-no" aria-hidden="true">${String(row.idx + 1).padStart(2, '0')}</span>
+        <div class="route-step-headmain">
+          <div class="route-step-meta">Этап ${escapeHtml(stage.no)} · ${escapeHtml(stage.title)} · шаг ${row.idx + 1} из ${ROUTE_STEPS.length}</div>
+          <h4 class="route-step-title" id="route-step-title-${row.idx + 1}">${escapeHtml(t.name)}</h4>
+        </div>
+        <span class="route-status is-${row.status.key}">${row.status.icon}<span>${escapeHtml(row.status.label)}</span></span>
+        ${isRec ? `<span class="route-rec">${ICON.target}<span>Рекомендуемый старт</span></span>` : ''}
+      </header>
+      <div class="route-step-body">
+        <div class="route-step-info">
+          <p class="route-why">${escapeHtml(row.step.why)}</p>
+          <div class="route-block">
+            <h5 class="route-block-title">Что освоить</h5>
+            <ul class="route-skills-list">${skills}</ul>
+          </div>
+        </div>
+        <div class="route-step-do">
+          <div class="route-block">
+            <h5 class="route-block-title">Порядок работы</h5>
+            <ol class="route-flow">${flow}</ol>
+          </div>
+          <div class="route-ready">
+            <div class="route-ready-head"><span class="route-block-title">Готовность темы</span><b class="route-ready-pct">${st.readiness}%</b></div>
+            <div class="progress-line" role="img" aria-label="Готовность темы: ${st.readiness}%"><i style="width:${st.readiness}%"></i></div>
+            <ul class="route-checks">${criteria}</ul>
+            <p class="route-criterion"><b>Критерий готовности:</b> 100% — конспект прочитан, все карточки (${st.totalCards}) отмечены «Знаю», лучший результат квиза — 100%.</p>
+          </div>
+        </div>
+      </div>
+    </article>`;
+  }
+
+  function renderRouteStages(ins) {
+    return ROUTE_STAGES.map((stage, si) => {
+      const rows = ins.rows.filter(r => r.step.stage === si);
+      const stageOverall = rows.length ? Math.round(rows.reduce((sum, r) => sum + (r.st ? r.st.readiness : 0), 0) / rows.length) : 0;
+      const stageDone = rows.filter(r => r.st && r.st.readiness >= 100).length;
+      return `<section class="route-stage" aria-labelledby="route-stage-${stage.id}">
+        <div class="route-stage-head">
+          <span class="route-stage-no">Этап ${escapeHtml(stage.no)}</span>
+          <div class="route-stage-main">
+            <h3 class="route-stage-title" id="route-stage-${stage.id}">${escapeHtml(stage.title)}</h3>
+            <p class="route-stage-lead">${escapeHtml(stage.lead)}</p>
+            <p class="route-stage-meta">Пройдено ${stageDone} из ${rows.length} тем · готовность этапа ${stageOverall}%</p>
+          </div>
+        </div>
+        <div class="route-steps">${rows.map(r => routeStepHtml(r, ins)).join('')}</div>
+      </section>`;
+    }).join('');
+  }
+
+  function renderRouteSummary(ins) {
+    const counts = { done: 0, progress: 0, todo: 0 };
+    ins.rows.forEach(r => { if (r.st && counts[r.status.key] != null) counts[r.status.key]++; });
+    const next = ins.nextAction;
+    let nextHtml = '';
+    if (next) {
+      const nextTitle = next.verb + (next.kind !== 'exam' && next.topic ? ' · ' + next.topic : '');
+      nextHtml = `<div class="route-next">
+        <div class="route-next-label">${ICON.target}<span>Следующий рекомендуемый шаг</span></div>
+        <div class="route-next-title">${escapeHtml(nextTitle)}</div>
+        <p class="route-next-sub">${escapeHtml(next.note)}</p>
+        ${routeActionButton(next, `<span>${escapeHtml(routeActionLabel(next))}</span>${ICON.arrowRight}`, 'btn btn-primary')}
+      </div>`;
+    }
+    return `<section class="panel route-overview" aria-labelledby="routeOverviewTitle">
+      <div class="route-overview-top">
+        <div class="route-overview-main">
+          <span class="eyebrow">Общий прогресс</span>
+          <h3 class="route-overview-title" id="routeOverviewTitle">Пройдено <b>${ins.doneCount}</b> из <b>${ins.total}</b> тем</h3>
+          <p class="route-overview-sub">Среднее по всем ${ins.total} темам. Готовность та же, что на вкладке «Прогресс»: 35% за прочитанный конспект + 30% за изученные карточки + 35% за лучший результат квиза.</p>
+        </div>
+        <span class="route-big">${ins.overall}%</span>
+      </div>
+      <div class="progress-line" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${ins.overall}" aria-label="Общая готовность маршрута: ${ins.overall}%"><i style="width:${ins.overall}%"></i></div>
+      <div class="route-legend">
+        <span class="route-legend-item"><span class="route-dot is-done" aria-hidden="true"></span>Пройдено: ${counts.done}</span>
+        <span class="route-legend-item"><span class="route-dot is-progress" aria-hidden="true"></span>В процессе: ${counts.progress}</span>
+        <span class="route-legend-item"><span class="route-dot is-todo" aria-hidden="true"></span>Не начато: ${counts.todo}</span>
+      </div>
+      ${nextHtml}
+    </section>`;
+  }
+
+  function diagnosticIntroHtml() {
+    return `<section class="panel diag-panel diag-intro" aria-labelledby="diagTitle">
+      <div class="diag-head">
+        <span class="diag-ico" aria-hidden="true">${ICON.target}</span>
+        <div class="diag-headmain">
+          <span class="eyebrow">Входная диагностика</span>
+          <h3 class="diag-title" id="diagTitle">С чего начать?</h3>
+        </div>
+      </div>
+      <p class="diag-lede">Короткая самопроверка перед стартом: 12 вопросов с одним правильным ответом из четырёх, разной сложности и по всем 10 темам. Ответы можно менять до завершения, подсказок и таймера нет.</p>
+      <p class="diag-note"><b>Это самопроверка для выбора старта.</b> Она не влияет на XP, ранги, карточки, квизы, статистику тренажёров и уже накопленный прогресс. На каждую тему приходится 1–2 вопроса, поэтому результат — ориентир, а не точный диагноз.</p>
+      <div class="diag-meta">
+        <span class="stat-chip">12 вопросов</span>
+        <span class="stat-chip">≈ 10–15 минут</span>
+        <span class="stat-chip">10 тем</span>
+        <span class="stat-chip">без подсказок</span>
+      </div>
+      <div class="diag-actions">
+        <button type="button" class="btn btn-primary" data-action="diag-start">${ICON.target}<span>Начать диагностику</span></button>
+        <button type="button" class="btn btn-ghost" data-action="diag-skip">Пропустить</button>
+      </div>
+    </section>`;
+  }
+
+  function diagnosticSkippedHtml() {
+    return `<section class="panel diag-panel diag-intro is-skipped" aria-labelledby="diagTitle">
+      <div class="diag-head">
+        <span class="diag-ico" aria-hidden="true">${ICON.target}</span>
+        <div class="diag-headmain">
+          <span class="eyebrow">Входная диагностика</span>
+          <h3 class="diag-title" id="diagTitle">Диагностика пропущена</h3>
+        </div>
+      </div>
+      <p class="diag-note">Можно сразу идти по полному маршруту: он показывает все 10 тем и подсказывает следующий шаг. Диагностика не влияет на прогресс — вернись к ней в любой момент.</p>
+      <div class="diag-actions">
+        <button type="button" class="btn btn-primary" data-action="diag-start">${ICON.target}<span>Пройти диагностику</span></button>
+      </div>
+    </section>`;
+  }
+
+  function diagnosticActiveHtml(d) {
+    const total = DIAGNOSTIC_QUESTIONS.length;
+    const idx = Math.min(Math.max(0, d.idx | 0), total - 1);
+    const q = DIAGNOSTIC_QUESTIONS[idx];
+    const chosen = d.answers[q.id];
+    const hasChosen = chosen !== null && chosen !== undefined;
+    const barPct = Math.round((idx / total) * 100);
+    const keys = ['А', 'Б', 'В', 'Г'];
+    const options = q.options.map((opt, i) => {
+      const id = 'diag-opt-' + q.id + '-' + i;
+      return `<label class="diag-option" for="${id}">
+        <input type="radio" id="${id}" name="diag-option" value="${i}"${chosen === i ? ' checked' : ''}>
+        <span class="diag-option-key" aria-hidden="true">${keys[i]}</span>
+        <span class="diag-option-text">${inlineMd(opt)}</span>
+      </label>`;
+    }).join('');
+    return `<section class="panel diag-panel diag-active" id="diagActive" aria-labelledby="diagLegend">
+      <div class="diag-progress-head">
+        <span class="eyebrow">Входная диагностика</span>
+        <span class="diag-progress-text">Вопрос <b>${idx + 1}</b> из ${total}</span>
+      </div>
+      <div class="progress-line" aria-hidden="true"><i style="width:${barPct}%"></i></div>
+      <div class="diag-tags">
+        <span class="chip-topic"><span>${escapeHtml(q.topic)}</span></span>
+        <span class="diag-diff">Сложность: ${escapeHtml(q.difficulty)}</span>
+        <span class="hint">один правильный ответ</span>
+      </div>
+      <fieldset class="diag-fieldset">
+        <legend class="diag-legend" id="diagLegend">${inlineMd(q.question)}</legend>
+        <div class="diag-options">${options}</div>
+      </fieldset>
+      <div class="diag-nav">
+        <button type="button" class="btn btn-ghost" data-action="diag-prev"${idx === 0 ? ' disabled' : ''}>${ICON.arrowLeft}<span>Назад</span></button>
+        <button type="button" class="btn btn-primary" id="diagNext" data-action="diag-next"${hasChosen ? '' : ' disabled'}>
+          <span>${idx + 1 >= total ? 'Показать результат' : 'Далее'}</span>${ICON.arrowRight}
+        </button>
+      </div>
+      <div class="diag-foot">
+        <button type="button" class="link-btn" data-action="diag-cancel">Прервать диагностику</button>
+        <span class="hint">Ответы этой попытки сохранятся только после завершения. На XP и прогресс диагностика не влияет.</span>
+      </div>
+    </section>`;
+  }
+
+  function diagnosticResultHtml(ins) {
+    const d = state.diagnostic;
+    if (!d) return diagnosticIntroHtml();
+    const level = ins.level || diagnosticLevel(d.correct);
+    const strong = ins.strong;
+    const attention = ins.attention;
+    const tagHtml = (rows, kind) => `<div class="diag-topic-tags">${rows.map(r => {
+      const g = ins.byTopic.get(r.step.topic) || { correct: 0, total: 0 };
+      return `<span class="diag-topic-tag is-${kind}">${kind === 'strong' ? ICON.check : ICON.alert}<span>${escapeHtml(r.step.topic)}</span><b>${g.correct}/${g.total}</b></span>`;
+    }).join('')}</div>`;
+    const strongHtml = strong.length ? tagHtml(strong, 'strong') : '<p class="hint">Тем без ошибок пока нет — для старта это нормально.</p>';
+    const attentionHtml = attention.length ? tagHtml(attention, 'attention') : '<p class="hint">Ошибок нет: все темы отвечены верно. Для уверенности пройди квизы и тренажёры.</p>';
+    const stepsHtml = ins.firstSteps.map((s, i) => `<li class="diag-step">
+      <span class="diag-step-no" aria-hidden="true">${i + 1}</span>
+      <div class="diag-step-main">
+        <div class="diag-step-title"><b>${escapeHtml(s.verb)}</b>${s.kind !== 'exam' && s.topic ? ' · ' + escapeHtml(s.topic) : ''}</div>
+        <p class="diag-step-sub">${escapeHtml(s.note)}</p>
+      </div>
+      ${routeActionButton(s, 'Открыть', 'btn btn-soft btn-sm diag-step-btn')}
+    </li>`).join('');
+    const reviewTopics = ins.rows.filter(r => {
+      const g = ins.byTopic.get(r.step.topic);
+      return !!g && g.total > 0;
+    });
+    const reviewHtml = reviewTopics.map(r => {
+      const g = ins.byTopic.get(r.step.topic);
+      const items = g.items.map(({ q, ans }) => {
+        const ok = ans.selected === q.correct_index;
+        const selectedText = q.options[ans.selected] !== undefined ? q.options[ans.selected] : '';
+        return `<div class="diag-review-item ${ok ? 'is-ok' : 'is-wrong'}">
+          <div class="diag-review-head">
+            <span class="diag-review-verdict">${ok ? ICON.circleCheck : ICON.circleX}<span>${ok ? 'Верно' : 'Ошибка'}</span></span>
+            <span class="diag-diff">${escapeHtml(q.difficulty)}</span>
+          </div>
+          <div class="diag-review-q">${inlineMd(q.question)}</div>
+          <p class="diag-review-answer"><b>Твой ответ:</b> ${inlineMd(selectedText)}${ok ? ' — верно.' : ''}</p>
+          ${ok ? '' : `<p class="diag-review-answer"><b>Правильный ответ:</b> ${inlineMd(q.options[q.correct_index])}</p>`}
+          <p class="diag-review-answer"><b>${ok ? 'Почему верно:' : 'Почему ошибка:'}</b> ${inlineMd(q.explanation)}</p>
+          <p class="diag-review-source"><b>Источник:</b> ${escapeHtml(q.source)}</p>
+        </div>`;
+      }).join('');
+      return `<div class="diag-review-topic">
+        <div class="diag-review-topic-head">
+          <span class="diag-review-topic-title">${escapeHtml(r.step.topic)}</span>
+          <span class="diag-review-topic-meta">Верно: <b>${g.correct}</b> из ${g.total}</span>
+        </div>
+        ${items}
+      </div>`;
+    }).join('');
+    return `<section class="panel diag-panel diag-result" id="diagResult" aria-labelledby="diagTitle">
+      <div class="diag-progress-head">
+        <span class="eyebrow" id="diagTitle">Входная диагностика · результат</span>
+      </div>
+      <div class="diag-result-top">
+        <div class="diag-score" aria-label="Правильных ответов: ${d.correct} из ${d.total}"><b>${d.correct}</b> <span>из ${d.total}</span> <small>правильных ответов</small></div>
+        <div class="diag-result-main">
+          <div class="diag-level">Уровень: <b>${escapeHtml(level.label)}</b></div>
+          <p class="diag-level-note">${escapeHtml(level.note)}</p>
+        </div>
+      </div>
+      <p class="diag-note"><b>Это ориентир, а не диагноз:</b> на каждую тему приходится 1–2 вопроса. Сильная тема здесь — та, где все её вопросы отвечены верно; тема, требующая внимания, — та, где есть хотя бы одна ошибка.</p>
+      <div class="diag-verdict-grid">
+        <div class="diag-verdict is-strength">
+          <h4 class="diag-verdict-title">${ICON.circleCheck}<span>Сильные темы</span></h4>
+          ${strongHtml}
+        </div>
+        <div class="diag-verdict is-attention">
+          <h4 class="diag-verdict-title">${ICON.alert}<span>Темы, требующие внимания</span></h4>
+          ${attentionHtml}
+        </div>
+      </div>
+      <div class="diag-reco">
+        <div class="diag-reco-label">${ICON.target}<span>Рекомендация: с чего начать</span></div>
+        <p class="diag-reco-text">${escapeHtml(routeRecommendationText(ins))}</p>
+        ${ins.nextAction ? `<div class="diag-reco-action">${routeActionButton(ins.nextAction, `<span>${escapeHtml(routeActionLabel(ins.nextAction))}</span>${ICON.arrowRight}`, 'btn btn-primary btn-sm')}</div>` : ''}
+      </div>
+      <div class="diag-block">
+        <h4 class="diag-subtitle">Первые три учебных шага</h4>
+        <ol class="diag-steps">${stepsHtml}</ol>
+      </div>
+      <div class="diag-block">
+        <h4 class="diag-subtitle">Разбор по темам</h4>
+        <p class="hint">Здесь видно, где ответ верный, где ошибка и почему. Вопросы и темы идут в порядке маршрута.</p>
+        <div class="diag-review">${reviewHtml}</div>
+      </div>
+      <div class="diag-actions">
+        <button type="button" class="btn btn-soft" data-action="diag-start">${ICON.refresh}<span>Пройти диагностику заново</span></button>
+      </div>
+    </section>`;
+  }
+
+  function renderDiagnosticPanel(ins) {
+    if (ui.route.diag && ui.route.diag.phase === 'active') return diagnosticActiveHtml(ui.route.diag);
+    if (state.diagnostic) return diagnosticResultHtml(ins);
+    if (ui.route.skipped) return diagnosticSkippedHtml();
+    return diagnosticIntroHtml();
+  }
+
+  function renderRoute() {
+    const ins = getRouteInsight();
+    return `<div class="page route-page">
+      <div class="page-head">
+        <span class="eyebrow">Ориентация</span>
+        <h2 class="page-title">Маршрут</h2>
+        <p class="page-sub">С чего начать общую химию, что изучать дальше и как отслеживать продвижение по всей программе. Темы не заблокированы: открывай любую, а маршрут подскажет следующий шаг.</p>
+      </div>
+      ${renderRouteSummary(ins)}
+      ${renderDiagnosticPanel(ins)}
+      <div class="route-stages">${renderRouteStages(ins)}</div>
+    </div>`;
+  }
+
+  function focusActiveDiagnostic() {
+    const wrap = $('#diagActive');
+    if (!wrap) return;
+    try { wrap.scrollIntoView({ block: 'start', behavior: 'auto' }); } catch (err) { /* ignore */ }
+    const target = wrap.querySelector('input[type="radio"]:checked') || wrap.querySelector('input[type="radio"]');
+    if (target) {
+      try { target.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+    }
+  }
+
+  function startDiagnostic() {
+    ui.route.diag = { phase: 'active', idx: 0, answers: {} };
+    ui.route.skipped = false;
+    render();
+    focusActiveDiagnostic();
+  }
+
+  function skipDiagnostic() {
+    ui.route.diag = null;
+    ui.route.skipped = true;
+    render({ keepScroll: true });
+  }
+
+  function cancelDiagnostic() {
+    ui.route.diag = null;
+    render();
+  }
+
+  function diagPrev() {
+    const d = ui.route.diag;
+    if (!d || d.phase !== 'active' || d.idx <= 0) return;
+    d.idx--;
+    render();
+    focusActiveDiagnostic();
+  }
+
+  function finishDiagnostic() {
+    const d = ui.route.diag;
+    if (!d || d.phase !== 'active') return;
+    const rawAnswers = DIAGNOSTIC_QUESTIONS.map(q => ({ id: q.id, selected: d.answers[q.id] }));
+    if (rawAnswers.some(a => a.selected === null || a.selected === undefined)) return;
+    const parsed = normalizeDiagnostic({ completedAt: Date.now(), answers: rawAnswers });
+    if (!parsed) return;
+    state.diagnostic = parsed;
+    saveState();
+    ui.route.diag = null;
+    render();
+    const res = $('#diagResult');
+    if (res) {
+      try { res.scrollIntoView({ block: 'start', behavior: 'auto' }); } catch (err) { /* ignore */ }
+    }
+    showToast('Диагностика завершена: ' + parsed.correct + ' из ' + parsed.total + ' · ' + parsed.level, 'ok');
+  }
+
+  function diagNext() {
+    const d = ui.route.diag;
+    if (!d || d.phase !== 'active') return;
+    const q = DIAGNOSTIC_QUESTIONS[d.idx];
+    if (!q) return;
+    const sel = d.answers[q.id];
+    if (sel === null || sel === undefined) return;
+    if (d.idx + 1 >= DIAGNOSTIC_QUESTIONS.length) {
+      finishDiagnostic();
+      return;
+    }
+    d.idx++;
+    render();
+    focusActiveDiagnostic();
+  }
+
+  // ======================================================================
+  // 11. Вкладка «Прогресс»
   // ======================================================================
 
   function mistakesPanelHtml() {
@@ -3022,7 +4008,7 @@
 
       <section class="panel transfer-panel">
         <h3>Перенос прогресса</h3>
-        <p class="hint">Скопируй код на телефоне и вставь на ноутбуке (или наоборот) — перенесутся XP, темы, карточки, квизы, серии и статистика тренажёров.</p>
+        <p class="hint">Скопируй код на телефоне и вставь на ноутбуке (или наоборот) — перенесутся XP, темы, карточки, квизы, серии, статистика тренажёров и результат диагностики.</p>
         <div class="transfer-actions">
           <button type="button" class="btn btn-soft" data-action="export-code">${ICON.copy}<span>Экспорт кода прогресса</span></button>
           <button type="button" class="btn btn-soft" data-action="import-code">${ICON.upload}<span>Импорт кода</span></button>
@@ -3034,7 +4020,7 @@
   }
 
   // ======================================================================
-  // 11. Экспорт / импорт прогресса (компактный Base64 JSON)
+  // 12. Экспорт / импорт прогресса (компактный Base64 JSON)
   // ======================================================================
 
   const EXPORT_PREFIX = 'CHEM1.';
@@ -3105,7 +4091,16 @@
         lastAt: x.lastAt,
       };
     }
-    return {
+    const dg = state.diagnostic
+      ? {
+        t: state.diagnostic.completedAt,
+        a: DIAGNOSTIC_QUESTIONS.map(q => {
+          const ans = state.diagnostic.answers.find(x => x.id === q.id);
+          return ans ? ans.selected : null;
+        }),
+      }
+      : null;
+    const compact = {
       v: 2,
       x: state.xp,
       r,
@@ -3118,6 +4113,8 @@
       tr,
       t: Date.now(),
     };
+    if (dg) compact.dg = dg;
+    return compact;
   }
 
   function buildExportCode() {
@@ -3190,6 +4187,12 @@
         };
       }
     }
+    if (p.dg && typeof p.dg === 'object' && !Array.isArray(p.dg) && Array.isArray(p.dg.a)) {
+      raw.diagnostic = {
+        completedAt: p.dg.t,
+        answers: DIAGNOSTIC_QUESTIONS.map((q, i) => ({ id: q.id, selected: p.dg.a[i] })),
+      };
+    }
     raw.updatedAt = Date.now();
     return normalizeState(raw);
   }
@@ -3232,13 +4235,15 @@
       s.drills.blitz.answered > 0 ||
       s.drills.match.matched > 0 ||
       Object.keys(s.items).length > 0 ||
-      Object.keys(s.ticketRuns).length > 0;
+      Object.keys(s.ticketRuns).length > 0 ||
+      !!s.diagnostic;
   }
 
   function summaryOfState(s) {
     const readN = TOPICS.filter(t => s.read[t.name]).length;
     const knowN = TICKETS.filter(t => s.cards[t.file] === 'know').length;
-    return `${s.xp} XP · тем прочитано: ${readN}/${TOPICS.length} · карточек изучено: ${knowN}/${TICKETS.length}`;
+    const diag = s.diagnostic ? ` · диагностика: ${s.diagnostic.level} (${s.diagnostic.correct}/${s.diagnostic.total})` : '';
+    return `${s.xp} XP · тем прочитано: ${readN}/${TOPICS.length} · карточек изучено: ${knowN}/${TICKETS.length}${diag}`;
   }
 
   function applyImportedState(next) {
@@ -3248,6 +4253,8 @@
     resetTabRoot('cards');
     resetTabRoot('quizzes');
     resetTabRoot('drills');
+    ui.route.diag = null;
+    ui.route.skipped = false;
     ui.drills.result = null;
     lastShownXp = state.xp;
     closeModal();
@@ -3258,7 +4265,7 @@
   }
 
   function resetProgress() {
-    const ok = window.confirm('Сбросить весь прогресс? XP, прочитанные темы, карточки, квизы, серии и статистика тренажёров будут удалены. Сначала можно сделать экспорт кода.');
+    const ok = window.confirm('Сбросить весь прогресс? XP, прочитанные темы, карточки, квизы, серии, статистика тренажёров и результат диагностики будут удалены. Сначала можно сделать экспорт кода.');
     if (!ok) return;
     state = defaultState();
     saveState();
@@ -3266,6 +4273,8 @@
     resetTabRoot('cards');
     resetTabRoot('quizzes');
     resetTabRoot('drills');
+    ui.route.diag = null;
+    ui.route.skipped = false;
     ui.drills.result = null;
     lastShownXp = 0;
     updateHeader(false);
@@ -3297,7 +4306,7 @@
   }
 
   // ======================================================================
-  // 12. Модальные окна
+  // 13. Модальные окна
   // ======================================================================
 
   let lastFocusEl = null;
@@ -3322,7 +4331,7 @@
         <h3 class="modal-title" id="modalTitle">Экспорт кода прогресса</h3>
         <button type="button" class="modal-close" data-action="close-modal" aria-label="Закрыть">${ICON.x}</button>
       </div>
-      <p class="modal-note" style="margin-top:0">Скопируй код и вставь его в поле «Импорт кода» на другом устройстве. В коде — весь прогресс: XP, темы, карточки, квизы, серии и тренажёры. Это Base64 JSON без личных данных.</p>
+      <p class="modal-note" style="margin-top:0">Скопируй код и вставь его в поле «Импорт кода» на другом устройстве. В коде — весь прогресс: XP, темы, карточки, квизы, серии, тренажёры и результат диагностики. Это Base64 JSON без личных данных.</p>
       <textarea class="modal-textarea" id="exportTextarea" readonly rows="5" aria-label="Код прогресса">${escapeHtml(m.code || '')}</textarea>
       <div class="modal-actions">
         <button type="button" class="btn btn-primary" data-action="copy-export" id="copyExportBtn">${ICON.copy}<span>Скопировать код</span></button>
@@ -3367,7 +4376,7 @@
       {
         title: 'Навигация',
         rows: [
-          ['<kbd class="kbd">Alt</kbd><kbd class="kbd">1…5</kbd>', 'Переключение вкладок'],
+          ['<kbd class="kbd">Alt</kbd><kbd class="kbd">1…6</kbd>', 'Переключение вкладок'],
           ['<kbd class="kbd">?</kbd>', 'Эта справка'],
           ['<kbd class="kbd">/</kbd> <kbd class="kbd">Ctrl/Cmd</kbd><kbd class="kbd">K</kbd>', 'Поиск по конспектам'],
           ['<kbd class="kbd">Esc</kbd>', 'Закрыть окно или очистить поиск'],
@@ -3515,7 +4524,7 @@
   }
 
   // ======================================================================
-  // 13. Рендер, роутер и события
+  // 14. Рендер, роутер и события
   // ======================================================================
 
   function render(opts) {
@@ -3532,6 +4541,8 @@
       html = renderQuizzes();
     } else if (activeTab === 'drills') {
       html = renderDrills();
+    } else if (activeTab === 'route') {
+      html = renderRoute();
     } else if (activeTab === 'progress') {
       html = renderProgress();
     } else {
@@ -3616,6 +4627,34 @@
     const topic = el.dataset.topic || '';
 
     switch (action) {
+      // ----- Маршрут и диагностика -----
+      case 'diag-start':
+        startDiagnostic();
+        break;
+      case 'diag-skip':
+        skipDiagnostic();
+        break;
+      case 'diag-next':
+        diagNext();
+        break;
+      case 'diag-prev':
+        diagPrev();
+        break;
+      case 'diag-cancel':
+        cancelDiagnostic();
+        break;
+      case 'route-summary':
+        if (!topic || !topicMap.has(topic)) return;
+        ui.summaries.view = 'detail';
+        ui.summaries.topic = topic;
+        ui.summaries.simple = false;
+        ui.summaries.hitQuery = '';
+        goTab('summaries');
+        break;
+      case 'route-drill':
+        startDrill(el.dataset.mode || 'spot', topic);
+        break;
+
       // ----- Конспекты -----
       case 'open-summary':
         if (!topic) return;
@@ -3834,7 +4873,7 @@
         exitDrill();
         break;
       case 'drill-again':
-        startDrill(el.dataset.mode || ui.drills.mode || '');
+        startDrill(el.dataset.mode || ui.drills.mode || '', ui.drills.topic || '');
         break;
       case 'drills-home':
         drillsHome();
@@ -3923,6 +4962,17 @@
   function handleChange(e) {
     const t = e.target;
     if (!t) return;
+    if (t.name === 'diag-option') {
+      const d = ui.route.diag;
+      if (!d || d.phase !== 'active') return;
+      const q = DIAGNOSTIC_QUESTIONS[d.idx];
+      const val = Number(t.value);
+      if (!q || !Number.isInteger(val) || val < 0 || val >= q.options.length) return;
+      d.answers[q.id] = val;
+      const next = $('#diagNext');
+      if (next) next.disabled = false;
+      return;
+    }
     if (t.id === 'cardsTopic') {
       ui.cards.topic = t.value || 'all';
       if (ui.cards.ticket !== 'all') {
@@ -4014,9 +5064,9 @@
     if (e.altKey && !e.ctrlKey && !e.metaKey) {
       if (!e.shiftKey) {
         let n = 0;
-        if (/^Digit[1-5]$/.test(code)) n = Number(code.slice(5));
-        else if (/^Numpad[1-5]$/.test(code)) n = Number(code.slice(6));
-        else if (/^[1-5]$/.test(key)) n = Number(key);
+        if (/^Digit[1-6]$/.test(code)) n = Number(code.slice(5));
+        else if (/^Numpad[1-6]$/.test(code)) n = Number(code.slice(6));
+        else if (/^[1-6]$/.test(key)) n = Number(key);
         if (n >= 1 && n <= TABS.length) {
           e.preventDefault();
           const tab = TABS[n - 1];
