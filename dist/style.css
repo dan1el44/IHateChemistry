@@ -3402,3 +3402,109 @@ body.modal-open .to-top { display: none !important; }
   .diag-result-top { flex-wrap: nowrap; }
   .diag-step-btn { margin-left: auto; }
 }
+
+/* ==========================================================================
+   Видеолекции в конспектах и подвал с обратной связью
+   ========================================================================== */
+
+.video-block .num {
+  text-transform: uppercase;
+  letter-spacing: .08em;
+}
+
+.video-hint { margin: -2px 0 10px; }
+.video-hint a { font-weight: 500; text-underline-offset: 2px; }
+
+.video-list { display: grid; gap: 8px; }
+
+.video-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  color: inherit;
+  text-decoration: none;
+  transition:
+    transform var(--t-fast) var(--ease),
+    background-color var(--t-fast) var(--ease),
+    border-color var(--t-fast) var(--ease);
+}
+
+.video-link:hover { border-color: var(--terra-line); background: var(--card); }
+.video-link:active { transform: scale(.995); }
+
+.video-link-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--terra-line);
+  border-radius: var(--radius-sm);
+  background: var(--terra-soft);
+  color: var(--terra);
+}
+
+.video-link-icon svg { width: 18px; height: 18px; }
+
+.video-link-main {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.video-link-title {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.video-link-meta {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.video-link-go {
+  display: inline-flex;
+  flex: none;
+  color: var(--ink-3);
+}
+
+.video-link-go svg { width: 16px; height: 16px; }
+.video-link:hover .video-link-go { color: var(--terra); }
+
+.site-footer {
+  margin-top: 26px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  text-align: center;
+}
+
+.site-footer-note {
+  max-width: 38em;
+  margin: 0 auto;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.site-footer-note a {
+  font-weight: 500;
+  color: var(--terra);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

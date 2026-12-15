@@ -29,6 +29,58 @@
   };
   const FALLBACK_META = { short: 'Раздел', abbr: 'ХХ' };
 
+  // Полные видеолекции МГУ (открытый лекторий teach-in.ru) по темам конспектов.
+  const TOPIC_VIDEOS = {
+    'Строение вещества и химическая связь': [
+      { title: 'Электронное строение атома. Периодический закон', meta: 'Лекция 8 · 1:25:18 · Неорганическая химия. Часть 1', url: 'https://teach-in.ru/lecture/09-23-Gudilin' },
+      { title: 'Химическая связь. Часть 1', meta: 'Лекция 9 · 1:29:25 · Неорганическая химия. Часть 1', url: 'https://teach-in.ru/lecture/09-27-Gudilin' },
+      { title: 'Химическая связь. Часть 2', meta: 'Лекция 10 · 1:04:22 · Неорганическая химия. Часть 1', url: 'https://teach-in.ru/lecture/10-04-Gudilin' },
+    ],
+    'Стехиометрия': [
+      { title: 'Основные понятия химии', meta: 'Лекция 1 · 1:15:28 · Общая химия', url: 'https://teach-in.ru/lecture/02-07-Eremin' },
+    ],
+    'Растворы': [
+      { title: 'Растворы. Часть 1', meta: 'Лекция 5 · 1:23:49 · Неорганическая химия. Часть 1', url: 'https://teach-in.ru/lecture/09-13-Gudilin' },
+      { title: 'Растворы. Часть 2. Кинетика', meta: 'Лекция 6 · 1:24:37 · Неорганическая химия. Часть 1', url: 'https://teach-in.ru/lecture/09-16-Gudilin' },
+      { title: 'Растворы. Закон Генри и закон Рауля', meta: 'Лекция 13 · 1:23:06 · Физическая химия', url: 'https://teach-in.ru/lecture/2024-10-10-Borshevskiy' },
+    ],
+    'Химическая термодинамика': [
+      { title: 'Энергетика химических превращений. Первый закон термодинамики', meta: 'Лекция 1 · 1:20:14 · Неорганическая химия. Часть 1', url: 'https://teach-in.ru/lecture/2021-06-29-Gudilin-1' },
+      { title: 'Второй закон термодинамики', meta: 'Лекция 2 · 1:26:33 · Неорганическая химия. Часть 1', url: 'https://teach-in.ru/lecture/09-02-Gudilin' },
+      { title: 'Термохимия', meta: 'Лекция 5 · 1:29:12 · Физическая химия', url: 'https://teach-in.ru/lecture/2024-09-12-Borshevskiy' },
+    ],
+    'Химическое равновесие': [
+      { title: 'Химическое равновесие', meta: 'Лекция 3 · 1:26:18 · Неорганическая химия. Часть 1', url: 'https://teach-in.ru/lecture/09-06-Gudilin' },
+      { title: 'Химические реакции. Химическая переменная. Константа равновесия. Закон действующих масс', meta: 'Лекция 17 · 1:26:08 · Физическая химия', url: 'https://teach-in.ru/lecture/2024-10-24-Borshevskiy' },
+      { title: 'Химические реакции. Изотерма химической реакции. Электрохимия. Растворы электролитов', meta: 'Лекция 18 · 1:18:15 · Физическая химия', url: 'https://teach-in.ru/lecture/2024-10-30-Borshevskiy' },
+    ],
+    'Фазовые равновесия и диаграммы состояния': [
+      { title: 'Фазовые равновесия, диаграммы', meta: 'Лекция 4 · 1:32:09 · Неорганическая химия. Часть 1', url: 'https://teach-in.ru/lecture/09-09-Gudilin' },
+      { title: 'Фазовые диаграммы. Фазовые переходы второго рода', meta: 'Лекция 11 · 1:21:26 · Физическая химия', url: 'https://teach-in.ru/lecture/2024-10-03-Borshevskiy' },
+      { title: 'Фазовое равновесие в двухкомпонентных системах', meta: 'Лекция 16 · 1:16:46 · Физическая химия', url: 'https://teach-in.ru/lecture/2024-10-23-Borshevskiy' },
+    ],
+    'Химическая кинетика': [
+      { title: 'Скорость химической реакции. Формальная кинетика', meta: 'Лекция 1 · 1:19:33 · Физическая химия. Часть 2', url: 'https://teach-in.ru/lecture/02-07-Korobov' },
+      { title: 'Кинетика необратимой реакции нулевого порядка и порядка n. Кинетика реакций второго порядка. Автокатализ', meta: 'Лекция 2 · 1:16:44 · Физическая химия. Часть 2', url: 'https://teach-in.ru/lecture/02-11-Korobov' },
+      { title: 'Зависимость константы скорости от температуры. Уравнение Аррениуса. Теория активных столкновений', meta: 'Лекция 9 · 1:27:20 · Физическая химия. Часть 2', url: 'https://teach-in.ru/lecture/03-15-Korobov' },
+    ],
+    'Электрохимия': [
+      { title: 'Электрохимия. Электрохимические реакции', meta: 'Лекция 21 · 1:27:46 · Физическая химия', url: 'https://teach-in.ru/lecture/2024-11-07-Borshevskiy' },
+      { title: 'Химические реакции. Изотерма химической реакции. Электрохимия. Растворы электролитов', meta: 'Лекция 18 · 1:18:15 · Физическая химия', url: 'https://teach-in.ru/lecture/2024-10-30-Borshevskiy' },
+      { title: 'Окислительно-восстановительные процессы', meta: 'Лекция 5 · 42:51 · Общая и неорганическая химия. Лекции', url: 'https://teach-in.ru/lecture/2021-09-29-Rumyantseva' },
+    ],
+    'Химия твёрдого тела': [
+      { title: 'Кристаллическое и электронное строение твердых тел', meta: 'Лекция 11 · 1:11:56 · Неорганическая химия. Часть 1', url: 'https://teach-in.ru/lecture/10-07-Gudilin' },
+      { title: 'Введение в химию твердого тела', meta: 'Лекция 21 · 1:16:45 · Неорганическая химия. Часть 2', url: 'https://teach-in.ru/lecture/05-15-Shevelkov-Gudilin' },
+    ],
+    'Коллоидная химия': [
+      { title: 'Коллоидная химия как наука. Предмет изучения', meta: 'Лекция 1 · 1:27:20 · Коллоидная химия', url: 'https://teach-in.ru/lecture/2019-02-09-Matveenko-1' },
+      { title: 'Поверхностное натяжение', meta: 'Лекция 2 · 1:29:49 · Коллоидная химия', url: 'https://teach-in.ru/lecture/2019-02-09-Matveenko-2' },
+      { title: 'Термодинамика поверхностных явлений', meta: 'Лекция 4 · 1:26:29 · Коллоидная химия', url: 'https://teach-in.ru/lecture/2019-02-12-Matveenko' },
+      { title: 'Поверхностно-активные вещества', meta: 'Лекция 5 · 1:16:49 · Коллоидная химия', url: 'https://teach-in.ru/lecture/2019-02-26-Matveenko' },
+    ],
+  };
+
   const topicMap = new Map();
   const topicOrder = [];
   function ensureTopic(name) {
@@ -215,7 +267,12 @@
     list: svg('<path d="M8 6.5h12M8 12h12M8 17.5h12"/><circle cx="4" cy="6.5" r="1" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="4" cy="17.5" r="1" fill="currentColor" stroke="none"/>'),
     target: svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/>'),
     inbox: svg('<path d="M3.5 13.5l2.8-8A2 2 0 0 1 8.2 4h7.6a2 2 0 0 1 1.9 1.5l2.8 8"/><path d="M3.5 13.5V18a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-4.5h-5.2a1.5 1.5 0 0 1-1.4 1.5h-3.8a1.5 1.5 0 0 1-1.4-1.5z"/>'),
+    play: svg('<circle cx="12" cy="12" r="9"/><path d="M10 8.2l6 3.8-6 3.8z" fill="currentColor" stroke="none"/>'),
   };
+
+  const SITE_FOOTER_HTML = `<footer class="site-footer">
+    <p class="site-footer-note">Если заметили ошибку — напишите мне в тг: <a href="https://t.me/danz658" target="_blank" rel="noopener noreferrer">@danz658</a></p>
+  </footer>`;
 
   // ======================================================================
   // 3. Markdown + KaTeX
@@ -1456,6 +1513,27 @@
     </div>`;
   }
 
+  function videoBlockHtml(topicName) {
+    const videos = Array.isArray(TOPIC_VIDEOS[topicName]) ? TOPIC_VIDEOS[topicName] : [];
+    if (!videos.length) return '';
+    const links = videos.map(v => {
+      const label = v.title + ' — ' + v.meta + '. Открыть на teach-in.ru в новой вкладке';
+      return `<a class="video-link" href="${escapeHtml(v.url)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHtml(label)}">
+        <span class="video-link-icon" aria-hidden="true">${ICON.play}</span>
+        <span class="video-link-main">
+          <span class="video-link-title">${escapeHtml(v.title)}</span>
+          <span class="video-link-meta">${escapeHtml(v.meta)}</span>
+        </span>
+        <span class="video-link-go" aria-hidden="true">${ICON.arrowRight}</span>
+      </a>`;
+    }).join('');
+    return `<section class="panel sum-block video-block" aria-labelledby="sumVideoTitle">
+      <div class="sum-block-head"><span class="num">Видео</span><h3 class="sum-block-title" id="sumVideoTitle">Полные лекции по теме</h3></div>
+      <p class="hint video-hint">Открытые видеолекции МГУ на <a href="https://teach-in.ru/" target="_blank" rel="noopener noreferrer">teach-in.ru</a> — если хочется послушать тему целиком.</p>
+      <div class="video-list">${links}</div>
+    </section>`;
+  }
+
   function renderSummaryDetail(topicName) {
     const t = topicMap.get(topicName);
     if (!t) { ui.summaries.view = 'list'; return renderSummaryList(); }
@@ -1526,6 +1604,7 @@
         </div>
       </div>
       ${tocHtml}
+      ${videoBlockHtml(t.name)}
 
       <section class="panel sum-block">
         <div class="sum-block-head"><span class="num">01</span><h3 class="sum-block-title">Сводный конспект</h3></div>
@@ -4548,7 +4627,7 @@
     } else {
       html = renderSummaries();
     }
-    appEl.innerHTML = html;
+    appEl.innerHTML = html + SITE_FOOTER_HTML;
     renderMath(appEl);
     const timerActive = activeTab === 'cards' && ui.cards.view === 'ticket-study' && ui.cards.ticketRun && !ui.cards.ticketRun.finished && !!$('#ticketTimer');
     if (timerActive) {
