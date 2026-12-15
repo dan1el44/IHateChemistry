@@ -14,6 +14,25 @@
   const DRILL_SPOT = Array.isArray(RAW_DRILLS.spot_the_error) ? RAW_DRILLS.spot_the_error : [];
   const DRILL_BLITZ = Array.isArray(RAW_DRILLS.lecturer_blitz) ? RAW_DRILLS.lecturer_blitz : [];
   const DRILL_MATCH = Array.isArray(RAW_DRILLS.formula_match) ? RAW_DRILLS.formula_match : [];
+  const CHEAT_SHEETS = Array.isArray(window.CHEAT_SHEETS) ? window.CHEAT_SHEETS : [];
+  const FORMULAS = Array.isArray(window.CHEM_FORMULAS) ? window.CHEM_FORMULAS : [];
+  const COMPOUNDS = Array.isArray(window.CHEM_COMPOUNDS) ? window.CHEM_COMPOUNDS : [];
+  const REACTIONS = Array.isArray(window.CHEM_REACTIONS) ? window.CHEM_REACTIONS : [];
+  const TERMS = Array.isArray(window.CHEM_TERMS) ? window.CHEM_TERMS : [];
+  const FORMULA_BY_ID = new Map(FORMULAS.map(f => [String(f.id), f]));
+  const COMPOUND_BY_ID = new Map(COMPOUNDS.map(c => [String(c.id), c]));
+  const REACTION_BY_ID = new Map(REACTIONS.map(r => [String(r.id), r]));
+  const TERM_BY_ID = new Map(TERMS.map(t => [String(t.id), t]));
+  const CHEAT_BY_ID = new Map(CHEAT_SHEETS.map(c => [String(c.id), c]));
+  const SEARCH = window.CHEM_SEARCH && typeof window.CHEM_SEARCH === 'object' ? window.CHEM_SEARCH : null;
+
+  // Банк расчётных задач (dist/calc_tasks.js). Без него остальные вкладки работают как раньше.
+  const CALC = window.CALC_TASKS && typeof window.CALC_TASKS === 'object' ? window.CALC_TASKS : null;
+  const CALC_TOPICS = CALC && Array.isArray(CALC.topics) ? CALC.topics : [];
+  const CALC_LEVELS = CALC && Array.isArray(CALC.levels) ? CALC.levels : [];
+  const CALC_TOPIC_BY_ID = new Map(CALC_TOPICS.map(t => [String(t.id), t]));
+  const CALC_LEVEL_BY_ID = new Map(CALC_LEVELS.map(l => [String(l.id), l]));
+  const CALC_TEMPLATE_COUNT = CALC_TOPICS.reduce((n, t) => n + (Array.isArray(t.templates) ? t.templates.length : 0), 0);
 
   const TOPIC_META = {
     'Коллоидная химия': { short: 'Коллоидная химия', abbr: 'КХ' },
@@ -268,10 +287,13 @@
     target: svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/>'),
     inbox: svg('<path d="M3.5 13.5l2.8-8A2 2 0 0 1 8.2 4h7.6a2 2 0 0 1 1.9 1.5l2.8 8"/><path d="M3.5 13.5V18a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-4.5h-5.2a1.5 1.5 0 0 1-1.4 1.5h-3.8a1.5 1.5 0 0 1-1.4-1.5z"/>'),
     play: svg('<circle cx="12" cy="12" r="9"/><path d="M10 8.2l6 3.8-6 3.8z" fill="currentColor" stroke="none"/>'),
+    print: svg('<path d="M7 8V4.5h10V8M7 16.5H4.5v-8h15v8H17"/><rect x="7" y="13.5" width="10" height="6"/><path d="M16.5 11.2h.01"/>'),
+    calculator: svg('<rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M8.5 7.5h7M8.5 12h1M12 12h1M15.5 12h.01M8.5 16h1M12 16h1M15.5 16h.01"/>'),
   };
 
   const SITE_FOOTER_HTML = `<footer class="site-footer">
     <p class="site-footer-note">Если заметили ошибку — напишите мне в тг: <a href="https://t.me/danz658" target="_blank" rel="noopener noreferrer">@danz658</a></p>
+    <p class="site-footer-privacy">Прогресс хранится только в этом браузере. Для статистики посещений и действий используется Яндекс Метрика — без формул, ответов, поисковых запросов, кодов прогресса и личных данных. <button type="button" class="link-btn site-footer-more" data-action="open-privacy">Подробнее</button></p>
   </footer>`;
 
   // ======================================================================
@@ -919,6 +941,12 @@
 
   const STORAGE_KEY = 'chem_exam_progress_v1';
 
+  function freshCalcStats() {
+    const out = {};
+    for (const t of CALC_TOPICS) out[t.id] = { attempts: 0, correct: 0, solved: 0, analyzed: 0 };
+    return out;
+  }
+
   function defaultState() {
     return {
       v: 2,
@@ -933,6 +961,7 @@
         blitz: { answered: 0, correct: 0 },
         match: { matched: 0, mistakes: 0, batches: 0 },
       },
+      calc: freshCalcStats(),
       streak: { current: 0, best: 0 },
       items: {},
       ticketRuns: {},
@@ -997,6 +1026,16 @@
           batches: clampInt(mm.batches, 0, 999999, 0),
         };
       }
+    }
+    const calcRaw = raw.calc && typeof raw.calc === 'object' && !Array.isArray(raw.calc) ? raw.calc : {};
+    for (const t of CALC_TOPICS) {
+      const x = calcRaw[t.id];
+      if (!x || typeof x !== 'object') continue;
+      const attempts = clampInt(x.attempts, 0, 999999, 0);
+      const correct = Math.min(attempts, clampInt(x.correct, 0, 999999, 0));
+      const solved = Math.min(correct, clampInt(x.solved, 0, 999999, 0));
+      const analyzed = clampInt(x.analyzed, 0, 999999, 0);
+      s.calc[t.id] = { attempts, correct, solved, analyzed };
     }
     if (raw.streak && typeof raw.streak === 'object') {
       s.streak.current = clampInt(raw.streak.current, 0, 999999, 0);
@@ -1199,18 +1238,30 @@
   // 5. UI-состояние и роутер вкладок
   // ======================================================================
 
-  const TABS = ['summaries', 'cards', 'quizzes', 'drills', 'route', 'progress'];
+  const TABS = ['summaries', 'cards', 'quizzes', 'drills', 'route', 'progress', 'reference'];
   let activeTab = 'summaries';
 
   const ui = {
     summaries: { view: 'list', topic: null, simple: false, query: '', hitQuery: '', tocOpen: false },
     cards: { view: 'list', query: '', topic: 'all', ticket: 'all', status: 'all', queue: [], pos: 0, revealed: false, pass: { know: 0, repeat: 0 }, listScroll: 0, ticketRun: null },
     quizzes: { view: 'home', session: null, run: null },
-    drills: { view: 'hub', mode: null, session: null, match: null, topic: null },
+    drills: { view: 'hub', mode: null, session: null, match: null, topic: null, result: null, problems: null },
     route: { diag: null, skipped: false },
     progress: {},
+    reference: { section: 'cheatsheets', topic: 'all', hideExplanations: false },
     modal: null,
   };
+
+  const searchUi = {
+    query: '',
+    results: null,
+    flat: [],
+    activeIndex: -1,
+    timer: null,
+    lastTracked: '',
+  };
+  const cheatGoalSeen = new Set();
+  let cheatTrackTick = null;
 
   function resetTabRoot(tab) {
     if (tab === 'summaries') {
@@ -1240,14 +1291,46 @@
       ui.drills.session = null;
       ui.drills.match = null;
       ui.drills.topic = null;
+      ui.drills.result = null;
+      ui.drills.problems = null;
     } else if (tab === 'route') {
       ui.route.skipped = false;
+    } else if (tab === 'reference') {
+      ui.reference.section = 'cheatsheets';
+      ui.reference.topic = 'all';
+      ui.reference.hideExplanations = false;
     }
   }
 
-  function tabFromHash() {
-    const h = String(location.hash || '').replace(/^#\/?/, '').split(/[?/]/)[0];
-    return TABS.includes(h) ? h : 'summaries';
+  function routeInfo() {
+    const raw = String(location.hash || '').replace(/^#\/?/, '');
+    const qi = raw.indexOf('?');
+    const path = (qi >= 0 ? raw.slice(0, qi) : raw).replace(/\/+$/, '');
+    const query = qi >= 0 ? raw.slice(qi + 1) : '';
+    const parts = path.split('/').filter(Boolean);
+    let tab = 'summaries';
+    let problems = false;
+    if (parts[0] === 'problems' || parts[0] === 'calc') {
+      tab = 'drills';
+      problems = true;
+    } else {
+      tab = TABS.includes(parts[0]) ? parts[0] : 'summaries';
+      if (tab === 'drills' && (parts[1] === 'problems' || parts[1] === 'calc')) problems = true;
+    }
+    let params = null;
+    try { params = new URLSearchParams(query); } catch (err) { params = null; }
+    const param = name => (params ? (params.get(name) || '') : '');
+    return {
+      tab,
+      problems,
+      topic: param('topic'),
+      level: param('level'),
+      section: param('section'),
+      item: param('item'),
+      card: param('card'),
+      q: param('q'),
+      reveal: param('reveal'),
+    };
   }
 
   function updateNav() {
@@ -1257,6 +1340,379 @@
       a.classList.toggle('is-active', on);
       if (on) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
+    }
+  }
+
+  // ======================================================================
+  // 5b. Глобальный поиск и цели Яндекс Метрики
+  // ======================================================================
+
+  function trackGoal(name, params) {
+    const api = window.CHEM_METRIKA;
+    if (!api || typeof api.trackGoal !== 'function') return false;
+    try { return !!api.trackGoal(name, params); } catch (err) { return false; }
+  }
+
+  let globalSearchIndex = null;
+  function getGlobalSearchIndex() {
+    if (globalSearchIndex) return globalSearchIndex;
+    if (!SEARCH || typeof SEARCH.buildSiteIndex !== 'function') return null;
+    globalSearchIndex = SEARCH.buildSiteIndex({
+      formulas: FORMULAS,
+      compounds: COMPOUNDS,
+      reactions: REACTIONS,
+      terms: TERMS,
+      cheatsheets: CHEAT_SHEETS,
+      summaries: SUMMARIES,
+      cards: TICKETS,
+    });
+    return globalSearchIndex;
+  }
+
+  function escapeRegExp(s) {
+    return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  // Безопасная подсветка текста в DOM: только текстовые узлы, исходный текст
+  // экранируется, запрос никогда не вставляется как HTML.
+  function highlightTextIn(root, query, markClass, maxMarks) {
+    if (!root) return 0;
+    const limit = maxMarks || 120;
+    let tokens;
+    let fold;
+    if (SEARCH && typeof SEARCH.normalizeQuery === 'function' && typeof SEARCH.foldSearch === 'function') {
+      tokens = SEARCH.normalizeQuery(query).split(' ').filter(Boolean);
+      fold = SEARCH.foldSearch;
+    } else {
+      const q = String(query || '').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
+      tokens = q.split(' ').filter(Boolean);
+      fold = s => String(s).toLowerCase().replace(/ё/g, 'е');
+    }
+    if (!tokens.length) return 0;
+    const re = new RegExp(tokens.map(escapeRegExp).join('\\s+'), 'g');
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null, false);
+    const nodes = [];
+    let node;
+    while ((node = walker.nextNode())) nodes.push(node);
+    const SKIP = '.katex, mark, script, style, textarea, svg, .gs-hit';
+    let marks = 0;
+    for (const n of nodes) {
+      if (marks >= limit) break;
+      const parent = n.parentElement;
+      if (!parent || !parent.closest || parent.closest(SKIP)) continue;
+      const text = n.nodeValue || '';
+      if (!text.trim()) continue;
+      if (typeof window.renderMathInElement !== 'function' && (text.indexOf('$') !== -1 || text.indexOf('\\(') !== -1 || text.indexOf('\\[') !== -1)) continue;
+      const folded = fold(text);
+      if (folded.length !== text.length) continue;
+      re.lastIndex = 0;
+      let m, html = '', last = 0, count = 0;
+      while ((m = re.exec(folded)) !== null && marks < limit) {
+        if (!m[0].length) { re.lastIndex++; continue; }
+        html += escapeHtml(text.slice(last, m.index)) + '<mark class="' + markClass + '">' + escapeHtml(text.slice(m.index, m.index + m[0].length)) + '</mark>';
+        last = m.index + m[0].length;
+        marks++;
+        count++;
+      }
+      if (!count) continue;
+      html += escapeHtml(text.slice(last));
+      const tpl = document.createElement('template');
+      tpl.innerHTML = html;
+      if (n.parentNode) n.parentNode.replaceChild(tpl.content, n);
+    }
+    return marks;
+  }
+
+  function searchExamplesHtml() {
+    const examples = ['H2SO4', 'серная кислота', 'энтальпия', 'ионообменная реакция'];
+    return examples.map(q => `<button type="button" class="gs-example" data-action="gs-example" data-query="${escapeHtml(q)}">${escapeHtml(q)}</button>`).join('');
+  }
+
+  function searchMetaHtml() {
+    const raw = String(searchUi.query || '');
+    const q = raw.trim();
+    if (!q) return '<span>Формулы, реакции, термины, шпаргалки, конспекты и карточки — всё ищется локально.</span>';
+    if (q.length < 2) return '<span>Введите минимум 2 символа.</span>';
+    if (!searchUi.results) return '<span>Ищем…</span>';
+    if (!searchUi.results.total) return '<span>Ничего не найдено.</span>';
+    return `<span>Найдено ${countWord(searchUi.results.total, 'результат', 'результата', 'результатов')} · ${countWord(searchUi.results.groups.length, 'раздел', 'раздела', 'разделов')}</span>`;
+  }
+
+  function searchStateHtml() {
+    const q = String(searchUi.query || '').trim();
+    if (!q) {
+      return `<div class="gs-state">
+        <div class="gs-state-ico" aria-hidden="true">${ICON.search}</div>
+        <div class="gs-state-title">Что ищем?</div>
+        <p class="hint">Введите формулу, название реакции, термин или фразу из конспекта. Например:</p>
+        <div class="gs-examples">${searchExamplesHtml()}</div>
+      </div>`;
+    }
+    if (q.length < 2) {
+      return `<div class="gs-state"><div class="gs-state-title">Введите минимум 2 символа</div><p class="hint">Например, H2SO4, «серная кислота», «энтальпия» или «коагуляция».</p></div>`;
+    }
+    if (!searchUi.results) {
+      return `<div class="gs-state"><div class="gs-state-title">Ищем…</div></div>`;
+    }
+    if (!searchUi.results.total) {
+      return `<div class="gs-state">
+        <div class="gs-state-ico" aria-hidden="true">${ICON.search}</div>
+        <div class="gs-state-title">Ничего не найдено</div>
+        <p class="hint">Проверьте раскладку и опечатки или попробуйте другой запрос — например, H2SO4, «серная кислота» или «энтропия».</p>
+        <div class="gs-examples">${searchExamplesHtml()}</div>
+      </div>`;
+    }
+    return '';
+  }
+
+  function searchResultsHtml() {
+    const state = searchStateHtml();
+    if (state) return state;
+    const res = searchUi.results;
+    if (!res) return '';
+    let index = 0;
+    return res.groups.map(g => {
+      const rows = g.items.map(it => {
+        const idx = index++;
+        return `<button type="button" class="gs-row" role="option" id="gs-opt-${idx}" data-action="gs-open" data-gs-index="${idx}" data-gs-type="${escapeHtml(it.type)}" data-gs-id="${escapeHtml(it.id)}" aria-selected="false" tabindex="-1">
+          <span class="gs-row-main">
+            <span class="gs-row-title">${it.titleHtml}</span>
+            <span class="gs-row-snippet">${it.snippetHtml}</span>
+          </span>
+          <span class="gs-row-side">
+            <span class="gs-row-kind">${escapeHtml(it.subtype === 'compound' ? 'Вещество' : it.typeLabel)}</span>
+            <span class="gs-row-topic">${escapeHtml(it.topic || 'Без темы')}</span>
+          </span>
+        </button>`;
+      }).join('');
+      return `<section class="gs-group" aria-labelledby="gs-group-${escapeHtml(g.type)}">
+        <div class="gs-group-head" id="gs-group-${escapeHtml(g.type)}">
+          <span class="gs-group-title">${escapeHtml(g.label)}</span>
+          <span class="gs-group-count">${g.items.length}</span>
+        </div>
+        <div class="gs-group-rows">${rows}</div>
+      </section>`;
+    }).join('');
+  }
+
+  function searchModalHtml() {
+    return `<div class="modal-backdrop" data-action="close-modal"></div>
+      <div class="gs-dialog" role="dialog" aria-modal="true" aria-labelledby="gsTitle" tabindex="-1">
+        <div class="gs-head">
+          <div class="gs-head-main">
+            <span class="gs-eyebrow">Глобальный поиск</span>
+            <h2 class="gs-title" id="gsTitle">Найти по всему сайту</h2>
+          </div>
+          <button type="button" class="modal-close" data-action="close-modal" aria-label="Закрыть поиск">${ICON.x}</button>
+        </div>
+        <div class="gs-input-wrap">
+          <span class="gs-input-ico" aria-hidden="true">${ICON.search}</span>
+          <input type="search" id="globalSearchInput" class="gs-input" placeholder="H2SO4, серная кислота, энтальпия…" value="${escapeHtml(searchUi.query)}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="Глобальный поиск" role="combobox" aria-expanded="true" aria-controls="gsResults" aria-autocomplete="list">
+          <button type="button" class="gs-clear" id="gsClear" data-action="gs-clear" aria-label="Очистить запрос"${searchUi.query ? '' : ' hidden'}>${ICON.x}</button>
+        </div>
+        <div class="gs-meta" id="gsMeta" aria-live="polite">${searchMetaHtml()}</div>
+        <div class="gs-results" id="gsResults" role="listbox" aria-label="Результаты поиска">${searchResultsHtml()}</div>
+        <div class="gs-foot">
+          <span class="gs-foot-hint"><kbd class="kbd">↑</kbd> <kbd class="kbd">↓</kbd> выбрать · <kbd class="kbd">Enter</kbd> открыть · <kbd class="kbd">Esc</kbd> закрыть</span>
+          <span class="gs-foot-privacy">Поиск работает локально. В статистику уходят только длина запроса и число результатов — без текста запроса.</span>
+        </div>
+      </div>`;
+  }
+
+  function updateSearchActive() {
+    const rows = document.querySelectorAll('#gsResults .gs-row');
+    for (let i = 0; i < rows.length; i++) {
+      const on = i === searchUi.activeIndex;
+      rows[i].classList.toggle('is-active', on);
+      rows[i].setAttribute('aria-selected', on ? 'true' : 'false');
+    }
+    const input = $('#globalSearchInput');
+    if (input) {
+      if (searchUi.activeIndex >= 0 && rows[searchUi.activeIndex]) input.setAttribute('aria-activedescendant', rows[searchUi.activeIndex].id);
+      else input.removeAttribute('aria-activedescendant');
+    }
+    if (searchUi.activeIndex >= 0 && rows[searchUi.activeIndex] && typeof rows[searchUi.activeIndex].scrollIntoView === 'function') {
+      try { rows[searchUi.activeIndex].scrollIntoView({ block: 'nearest' }); } catch (err) { /* ignore */ }
+    }
+  }
+
+  function renderSearchDom() {
+    const metaEl = $('#gsMeta');
+    const resEl = $('#gsResults');
+    const clearBtn = $('#gsClear');
+    if (metaEl) metaEl.innerHTML = searchMetaHtml();
+    if (resEl) resEl.innerHTML = searchResultsHtml();
+    if (clearBtn) clearBtn.hidden = !searchUi.query;
+    updateSearchActive();
+  }
+
+  function runGlobalSearch() {
+    if (searchUi.timer) { clearTimeout(searchUi.timer); searchUi.timer = null; }
+    const raw = String(searchUi.query || '');
+    const trimmed = raw.trim();
+    if (trimmed.length < 2) {
+      searchUi.results = null;
+      searchUi.flat = [];
+      searchUi.activeIndex = -1;
+      searchUi.lastTracked = '';
+      renderSearchDom();
+      return null;
+    }
+    const index = getGlobalSearchIndex();
+    if (!index || !SEARCH) {
+      searchUi.results = { total: 0, groups: [], flat: [], tooShort: false, norm: '' };
+      searchUi.flat = [];
+      searchUi.activeIndex = -1;
+      renderSearchDom();
+      trackGoal('global_search_performed', { query_length: trimmed.length, result_count: 0 });
+      return searchUi.results;
+    }
+    const res = SEARCH.search(index, raw);
+    searchUi.results = res;
+    searchUi.flat = res.flat || [];
+    searchUi.activeIndex = searchUi.flat.length ? 0 : -1;
+    renderSearchDom();
+    const norm = res.norm || trimmed.toLowerCase();
+    if (searchUi.lastTracked !== norm) {
+      searchUi.lastTracked = norm;
+      trackGoal('global_search_performed', { query_length: trimmed.length, result_count: res.total });
+    }
+    return res;
+  }
+
+  function scheduleGlobalSearch() {
+    if (searchUi.timer) clearTimeout(searchUi.timer);
+    searchUi.timer = setTimeout(() => {
+      searchUi.timer = null;
+      runGlobalSearch();
+    }, 280);
+  }
+
+  function moveSearchActive(delta) {
+    const n = searchUi.flat.length;
+    if (!n) return;
+    let next = searchUi.activeIndex + delta;
+    if (next < 0) next = delta > 0 ? 0 : n - 1;
+    if (next >= n) next = delta > 0 ? 0 : n - 1;
+    searchUi.activeIndex = next;
+    updateSearchActive();
+  }
+
+  function clearGlobalSearch() {
+    if (searchUi.timer) { clearTimeout(searchUi.timer); searchUi.timer = null; }
+    searchUi.query = '';
+    searchUi.results = null;
+    searchUi.flat = [];
+    searchUi.activeIndex = -1;
+    searchUi.lastTracked = '';
+    const inp = $('#globalSearchInput');
+    if (inp) { inp.value = ''; try { inp.focus(); } catch (err) { /* ignore */ } }
+    renderSearchDom();
+  }
+
+  function openGlobalSearch(prefill, opener) {
+    if (!SEARCH) { showToast('Поиск не загрузился: проверьте search.js', 'warn'); return; }
+    if (molarUi.mobileOpen) closeMolarMobile(false);
+    if (searchUi.timer) { clearTimeout(searchUi.timer); searchUi.timer = null; }
+    searchUi.query = typeof prefill === 'string' ? prefill : '';
+    searchUi.results = null;
+    searchUi.flat = [];
+    searchUi.activeIndex = -1;
+    searchUi.lastTracked = '';
+    const button = $('#globalSearchBtn');
+    openModal({ type: 'search' }, opener || button || document.activeElement);
+    trackGoal('global_search_opened');
+    if (String(searchUi.query).trim().length >= 2) runGlobalSearch();
+  }
+
+  function openSearchResultByIndex(i) {
+    const rec = searchUi.flat[Number(i)];
+    if (!rec) return;
+    trackGoal('global_search_result_opened', { result_type: rec.type, result_id: rec.id });
+    const q = String(searchUi.query || '').trim();
+    let href = rec.href;
+    if (q && (rec.type === 'summary' || rec.type === 'card')) {
+      href += (href.indexOf('?') >= 0 ? '&' : '?') + 'q=' + encodeURIComponent(q);
+    }
+    if (searchUi.timer) { clearTimeout(searchUi.timer); searchUi.timer = null; }
+    closeModal();
+    if (String(location.hash || '') === href) applyRouteFromHash(true);
+    else location.hash = href;
+  }
+
+  function trackCheatOpen(id) {
+    const key = String(id || '');
+    if (!key || cheatGoalSeen.has(key)) return;
+    cheatGoalSeen.add(key);
+    trackGoal('cheatsheet_opened', { topic_id: key });
+  }
+
+  function trackVisibleCheatsheets() {
+    if (activeTab !== 'reference' || ui.reference.section !== 'cheatsheets' || ui.modal) return;
+    const cards = document.querySelectorAll('#app .cheat-card[data-cheat-id]');
+    if (!cards.length) return;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    for (const card of cards) {
+      let r;
+      try { r = card.getBoundingClientRect(); } catch (err) { continue; }
+      if (r.width && r.height && r.bottom > 0 && r.top < vh) trackCheatOpen(card.dataset.cheatId);
+    }
+  }
+
+  function scheduleCheatTracking() {
+    if (cheatTrackTick) return;
+    cheatTrackTick = setTimeout(() => {
+      cheatTrackTick = null;
+      trackVisibleCheatsheets();
+    }, 120);
+  }
+
+  function findReferenceTarget(id) {
+    const key = String(id || '');
+    if (FORMULA_BY_ID.has(key)) return { type: 'formula', id: key, section: 'formulas', anchor: 'ref-formula-' + key };
+    if (COMPOUND_BY_ID.has(key)) return { type: 'formula', id: key, section: 'formulas', anchor: 'ref-compound-' + key, subtype: 'compound' };
+    if (REACTION_BY_ID.has(key)) return { type: 'reaction', id: key, section: 'reactions', anchor: 'ref-reaction-' + key };
+    if (TERM_BY_ID.has(key)) return { type: 'term', id: key, section: 'terms', anchor: 'ref-term-' + key };
+    if (CHEAT_BY_ID.has(key)) return { type: 'cheatsheet', id: key, section: 'cheatsheets', anchor: 'ref-cheat-' + key };
+    return null;
+  }
+
+  function flashSearchTarget(el, ms) {
+    if (!el) return;
+    el.classList.add('is-search-target');
+    if (el._searchFlashTimer) clearTimeout(el._searchFlashTimer);
+    el._searchFlashTimer = setTimeout(() => {
+      el.classList.remove('is-search-target');
+      el._searchFlashTimer = null;
+    }, typeof ms === 'number' ? ms : 2400);
+  }
+
+  function highlightSummaryRoute(r) {
+    const root = $('#app .sum-wrap');
+    if (!root) return;
+    const hero = root.querySelector('.sum-hero') || root;
+    flashSearchTarget(hero, 2600);
+    const first = r.q ? root.querySelector('mark.sum-hit') : null;
+    if (first) {
+      try { scrollToSummaryEl(first, 'auto'); } catch (err) { /* ignore */ }
+    } else {
+      try { scrollToSummaryEl(hero, 'auto'); } catch (err) { /* ignore */ }
+    }
+  }
+
+  function highlightCardRoute(r) {
+    const panel = $('#app .card-panel');
+    if (!panel) return;
+    let first = null;
+    if (r.q) {
+      highlightTextIn(panel, r.q, 'search-hit', 60);
+      first = panel.querySelector('mark.search-hit');
+    }
+    flashSearchTarget(panel, 2600);
+    if (first) {
+      try { first.scrollIntoView({ block: 'center' }); } catch (err) { try { first.scrollIntoView(); } catch (e2) { /* ignore */ } }
+    } else {
+      try { panel.scrollIntoView({ block: 'start' }); } catch (err) { try { panel.scrollIntoView(); } catch (e2) { /* ignore */ } }
     }
   }
 
@@ -1427,42 +1883,16 @@
   }
 
   function applySumHit(query, scroll) {
-    const q = normText(query || '').trim();
+    const q = String(query || '').trim();
     if (q.length < 2) return false;
-    const block = document.querySelector('#app .sum-block');
-    if (!block) return false;
-    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, null, false);
-    const nodes = [];
-    let node;
-    while ((node = walker.nextNode())) nodes.push(node);
-    const SKIP = '.katex, .katex-display, mark, script, style, textarea, svg';
-    let marks = 0;
-    for (const n of nodes) {
-      if (marks >= 150) break;
-      const parent = n.parentElement;
-      if (!parent) continue;
-      if (parent.closest && parent.closest(SKIP)) continue;
-      const text = n.nodeValue || '';
-      if (!text.trim()) continue;
-      if (typeof window.renderMathInElement !== 'function' && (text.indexOf('$') !== -1 || text.indexOf('\\(') !== -1 || text.indexOf('\\[') !== -1)) continue;
-      const low = text.toLowerCase().replace(/ё/g, 'е');
-      let idx = low.indexOf(q);
-      if (idx === -1) continue;
-      let html = '';
-      let last = 0;
-      while (idx !== -1 && marks < 150) {
-        html += escapeHtml(text.slice(last, idx));
-        html += '<mark class="sum-hit">' + escapeHtml(text.slice(idx, idx + q.length)) + '</mark>';
-        marks++;
-        last = idx + q.length;
-        idx = low.indexOf(q, last);
-      }
-      html += escapeHtml(text.slice(last));
-      const tpl = document.createElement('template');
-      tpl.innerHTML = html;
-      if (n.parentNode) n.parentNode.replaceChild(tpl.content, n);
+    const blocks = document.querySelectorAll('#app .sum-block');
+    if (!blocks.length) return false;
+    let left = 150;
+    for (const block of blocks) {
+      if (left <= 0) break;
+      left -= highlightTextIn(block, q, 'sum-hit', left);
     }
-    const first = block.querySelector('.sum-hit');
+    const first = document.querySelector('#app .sum-block .sum-hit');
     if (first && scroll !== false) {
       const reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
       scrollToSummaryEl(first, reduce ? 'auto' : 'smooth');
@@ -1508,6 +1938,7 @@
         <input type="search" id="sumSearch" class="search-input" placeholder="Поиск по конспектам, формулам и ошибкам…" value="${escapeHtml(ui.summaries.query || '')}" autocomplete="off" enterkeyhint="search" aria-label="Поиск по конспектам">
         <button type="button" class="search-clear" id="sumSearchClear" data-action="sum-search-clear" aria-label="Очистить поиск"${ui.summaries.query ? '' : ' hidden'}>${ICON.x}</button>
       </div>
+      <div class="search-global-row"><button type="button" class="search-global-link" data-action="global-search-open" data-prefill="1">${ICON.search}<span>Искать везде — по справочнику, конспектам и карточкам</span></button></div>
       <div id="sumResults" class="sum-search-results"${searching ? '' : ' hidden'}>${searching ? sumResultsInner() : ''}</div>
       <div class="topic-list" id="sumTopicList"${searching ? ' hidden' : ''}>${rows}</div>
     </div>`;
@@ -1877,6 +2308,7 @@
           <input type="search" id="cardsSearch" class="search-input" placeholder="Поиск по тексту, формулам, терминам…" value="${escapeHtml(ui.cards.query)}" autocomplete="off" enterkeyhint="search" aria-label="Поиск по карточкам">
           <button type="button" class="search-clear" id="cardsSearchClear" data-action="cards-clear" aria-label="Очистить поиск"${ui.cards.query ? '' : ' hidden'}>${ICON.x}</button>
         </div>
+        <div class="search-global-row"><button type="button" class="search-global-link" data-action="global-search-open" data-prefill="1">${ICON.search}<span>Искать везде — по справочнику, конспектам и карточкам</span></button></div>
         <div class="filter-row">
           <div class="select-wrap">
             <select id="cardsTopic" class="select" aria-label="Фильтр по теме">${topicOpts}</select>
@@ -2763,6 +3195,7 @@
   function startDrill(mode, topicName) {
     const topicFilter = topicName && topicMap.has(topicName) ? topicName : '';
     ui.drills.result = null;
+    ui.drills.problems = null;
     if (mode === 'match') {
       const hasPairs = DRILL_MATCH.some(d => !topicFilter || d.topic === topicFilter);
       if (!hasPairs) { showToast('Пары для тренажёра не найдены'); return; }
@@ -2818,6 +3251,7 @@
     ui.drills.match = null;
     ui.drills.topic = null;
     ui.drills.result = null;
+    ui.drills.problems = null;
     render();
     window.scrollTo(0, 0);
   }
@@ -2891,11 +3325,33 @@
     const streak = state.streak.current;
     const best = state.streak.best;
     const roundSize = Math.min(DRILL_ROUND_SIZE, Math.max(DRILL_SPOT.length, DRILL_BLITZ.length));
+    const calcTotal = calcTotals();
+    const calcCardHtml = CALC_TOPICS.length ? `<article class="drill-card drill-card-calc">
+          <div class="drill-card-head">
+            <span class="drill-ico drill-ico-calc">${ICON.sparkle}</span>
+            <div class="drill-calc-main">
+              <span class="drill-calc-flag">Расчётный практикум · ${CALC_TOPICS.length} тем · ${CALC_TEMPLATE_COUNT} шаблонов</span>
+              <h3 class="drill-title">Расчётные задачи</h3>
+              <p class="drill-desc">Стехиометрия, растворы, газовые законы, термохимия, равновесие и кинетика, электрохимия. Каждый запуск — новые числа, подсказка и решение по шагам.</p>
+            </div>
+          </div>
+          <div class="drill-stats">
+            <span class="stat-chip">Тем: <b>${CALC_TOPICS.length}</b></span>
+            <span class="stat-chip">Шаблонов: <b>${CALC_TEMPLATE_COUNT}</b></span>
+            <span class="stat-chip">Самостоятельно: <b>${calcTotal.solved}</b></span>
+            <span class="stat-chip">Разобрано: <b>${calcTotal.analyzed}</b></span>
+          </div>
+          <div class="drill-calc-foot">
+            <a class="btn btn-primary drill-calc-cta" id="calcHubLink" href="${calcHubHref()}" aria-label="Открыть тренажёр «Расчётные задачи»">${ICON.bolt}<span>Открыть тренажёр</span>${ICON.arrowRight}</a>
+            <span class="drill-calc-note">Без XP · прогресс по темам сохраняется</span>
+          </div>
+        </article>
+        ` : '';
     return `<div class="page">
       <div class="page-head">
         <span class="eyebrow">Практика</span>
         <h2 class="page-title">Тренажёры</h2>
-        <p class="page-sub">Три режима, чтобы определения и формулы отскакивали от зубов. За каждый верный ответ — XP и серия.</p>
+        <p class="page-sub">Четыре тренажёра: определения, формулы и расчётные задачи. За верные ответы в устных режимах — XP и серия; расчётные задачи сохраняются в прогрессе по темам.</p>
       </div>
 
       <div class="streak-banner">
@@ -2908,6 +3364,7 @@
       </div>
 
       <div class="drill-cards">
+        ${calcCardHtml}
         <article class="drill-card">
           <div class="drill-card-head">
             <span class="drill-ico">${ICON.alert}</span>
@@ -3287,12 +3744,401 @@
   }
 
   function renderDrills() {
+    if (ui.drills.view === 'problems') return renderCalcProblems();
     if (ui.drills.view === 'play') {
       if (ui.drills.mode === 'match') return renderDrillMatch();
       return renderDrillPlay();
     }
     if (ui.drills.view === 'result') return renderDrillResult();
     return renderDrillsHub();
+  }
+
+  // ---------- Тренажёр «Расчётные задачи» (данные и математика — в calc_tasks.js) ----------
+
+  function calcHubHref(topicId, levelId) {
+    const q = [];
+    if (topicId && CALC_TOPIC_BY_ID.has(topicId)) q.push('topic=' + encodeURIComponent(topicId));
+    if (levelId && CALC_LEVEL_BY_ID.has(levelId)) q.push('level=' + encodeURIComponent(levelId));
+    return '#drills/problems' + (q.length ? '?' + q.join('&') : '');
+  }
+
+  function calcDefaultTopicId() {
+    return CALC_TOPICS.length ? CALC_TOPICS[0].id : '';
+  }
+
+  function calcDefaultLevelId() {
+    return CALC_LEVEL_BY_ID.has('easy') ? 'easy' : (CALC_LEVELS[0] ? CALC_LEVELS[0].id : '');
+  }
+
+  function calcStatsFor(topicId) {
+    if (!state.calc || typeof state.calc !== 'object') state.calc = freshCalcStats();
+    let s = state.calc[topicId];
+    if (!s || typeof s !== 'object') s = { attempts: 0, correct: 0, solved: 0, analyzed: 0 };
+    s.attempts = Math.max(0, Number(s.attempts) || 0);
+    s.correct = Math.max(0, Number(s.correct) || 0);
+    s.solved = Math.max(0, Number(s.solved) || 0);
+    s.analyzed = Math.max(0, Number(s.analyzed) || 0);
+    state.calc[topicId] = s;
+    return s;
+  }
+
+  function calcTotals() {
+    const total = { attempts: 0, correct: 0, solved: 0, analyzed: 0 };
+    for (const t of CALC_TOPICS) {
+      const s = state.calc && state.calc[t.id];
+      if (!s) continue;
+      total.attempts += Number(s.attempts) || 0;
+      total.correct += Number(s.correct) || 0;
+      total.solved += Number(s.solved) || 0;
+      total.analyzed += Number(s.analyzed) || 0;
+    }
+    return total;
+  }
+
+  function calcTopicTemplateCount(topicId) {
+    const t = CALC_TOPIC_BY_ID.get(topicId);
+    return t && Array.isArray(t.templates) ? t.templates.length : 0;
+  }
+
+  // Новый вариант для текущей темы/сложности. Предыдущий шаблон не повторяем,
+  // если в теме есть из чего выбрать.
+  function resetCalcTask(p) {
+    if (!CALC || !CALC_TOPICS.length) return;
+    const prevTemplateId = p.task ? p.task.templateId : null;
+    const single = calcTopicTemplateCount(p.topicId) <= 1;
+    let task = null;
+    for (let i = 0; i < 8; i++) {
+      task = CALC.generate(p.topicId, p.levelId);
+      if (!task) break;
+      if (single || task.templateId !== prevTemplateId) break;
+    }
+    p.task = task || null;
+    p.input = '';
+    p.wrongAttempts = 0;
+    p.hintShown = false;
+    p.solutionShown = false;
+    p.resolved = null;
+    p.answeredCorrectly = false;
+    p.feedback = null;
+    p.srStatus = '';
+    p.goalStarted = false;
+  }
+
+  function makeCalcProblems(topicId, levelId) {
+    const tid = CALC_TOPIC_BY_ID.has(topicId) ? topicId : calcDefaultTopicId();
+    const lid = CALC_LEVEL_BY_ID.has(levelId) ? levelId : calcDefaultLevelId();
+    const p = {
+      topicId: tid, levelId: lid, taskNo: 1,
+      task: null, input: '', wrongAttempts: 0, hintShown: false, solutionShown: false,
+      resolved: null, answeredCorrectly: false, feedback: null, srStatus: '',
+      goalStarted: false,
+    };
+    resetCalcTask(p);
+    return p;
+  }
+
+  function startCalcProblems(topicId, levelId) {
+    if (!CALC || !CALC_TOPICS.length) return false;
+    ui.drills.mode = 'problems';
+    ui.drills.view = 'problems';
+    ui.drills.session = null;
+    ui.drills.match = null;
+    ui.drills.topic = null;
+    ui.drills.result = null;
+    ui.drills.problems = makeCalcProblems(topicId || '', levelId || '');
+    return true;
+  }
+
+  function activeCalcProblems() {
+    return ui.drills.mode === 'problems' && ui.drills.view === 'problems' ? ui.drills.problems : null;
+  }
+
+  function clearCalcProblems() {
+    ui.drills.problems = null;
+    ui.drills.mode = null;
+    ui.drills.view = 'hub';
+    ui.drills.session = null;
+    ui.drills.match = null;
+    ui.drills.topic = null;
+    ui.drills.result = null;
+  }
+
+  function setCalcProblemsUrl() {
+    const p = ui.drills.problems;
+    if (!p || !p.task) return;
+    const next = calcHubHref(p.topicId, p.levelId);
+    if (String(location.hash || '') === next) return;
+    try { history.replaceState(null, '', next); } catch (err) { location.hash = next; }
+  }
+
+  function calcHome() {
+    clearCalcProblems();
+    render();
+    if (String(location.hash || '') !== '#drills') {
+      try { history.replaceState(null, '', '#drills'); } catch (err) { location.hash = '#drills'; }
+    }
+    window.scrollTo(0, 0);
+    focusAfterRender('#calcHubLink');
+  }
+
+  function toggleCalcHint() {
+    const p = activeCalcProblems();
+    if (!p) return;
+    p.hintShown = !p.hintShown;
+    render({ keepScroll: true });
+    focusAfterRender('[data-action="calc-hint"]');
+    if (p.hintShown) {
+      const hintEl = $('#calcHint');
+      if (hintEl) { try { hintEl.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (err) { /* ignore */ } }
+    }
+  }
+
+  function revealCalcSolution() {
+    const p = activeCalcProblems();
+    if (!p || !p.task) return;
+    if (!p.solutionShown) {
+      p.solutionShown = true;
+      if (p.resolved === null) {
+        p.resolved = 'analyzed';
+        calcStatsFor(p.topicId).analyzed += 1;
+        saveState();
+      }
+      trackGoal('calculation_solution_revealed');
+      p.srStatus = p.resolved === 'analyzed'
+        ? 'Решение открыто. Задача отмечена как разобранная, а не решённая самостоятельно.'
+        : 'Решение открыто.';
+    }
+    render({ keepScroll: true });
+    focusAfterRender('#calcSolution');
+    const solEl = $('#calcSolution');
+    if (solEl) { try { solEl.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (err) { /* ignore */ } }
+  }
+
+  function nextCalcTask() {
+    const p = activeCalcProblems();
+    if (!p) return;
+    p.taskNo += 1;
+    resetCalcTask(p);
+    render();
+    focusAfterRender('#calcAnswer');
+  }
+
+  function submitCalcAnswer() {
+    const p = activeCalcProblems();
+    if (!p || !p.task || p.answeredCorrectly) return;
+    const inputEl = $('#calcAnswer');
+    if (inputEl) p.input = inputEl.value;
+    const task = p.task;
+    const ans = task.answer;
+    const res = CALC.checkAnswer(task, p.input);
+    if (res.status === 'empty' || res.status === 'invalid') {
+      p.feedback = {
+        kind: 'bad',
+        title: res.status === 'empty' ? 'Нужен ответ' : 'Проверь запись',
+        text: res.message,
+      };
+      p.srStatus = p.feedback.title + '. ' + res.message;
+      render({ keepScroll: true });
+      focusAfterRender('#calcAnswer');
+      return;
+    }
+    const stats = calcStatsFor(p.topicId);
+    const tolText = CALC.formatTolerance(ans);
+    stats.attempts += 1;
+    if (!p.goalStarted) {
+      p.goalStarted = true;
+      trackGoal('calculation_task_started');
+    }
+    if (res.ok) {
+      stats.correct += 1;
+      p.answeredCorrectly = true;
+      if (p.resolved === null) {
+        p.resolved = 'solved';
+        stats.solved += 1;
+        trackGoal('calculation_task_solved');
+        p.feedback = {
+          kind: 'ok', title: 'Верно! Задача решена самостоятельно',
+          text: `Ответ в пределах допуска ${tolText}. Задача засчитана в «решённые самостоятельно».`,
+        };
+      } else {
+        p.feedback = {
+          kind: 'ok', title: 'Верно! Ответ в пределах допуска',
+          text: 'Решение было открыто раньше, поэтому задача остаётся в «разобранных», а не в самостоятельных.',
+        };
+      }
+      p.srStatus = p.feedback.title + '.';
+    } else {
+      p.wrongAttempts += 1;
+      const close = typeof res.diff === 'number' && res.diff <= ans.tolerance * 4;
+      if (p.resolved === 'analyzed') {
+        p.feedback = {
+          kind: 'bad', title: 'Пока неверно',
+          text: `Задача уже отмечена как разобранная. Сверь шаги решения и попробуй снова: ответ должен попадать в допуск ${tolText}.`,
+        };
+      } else if (close) {
+        p.feedback = {
+          kind: 'bad', title: 'Почти! Но пока мимо',
+          text: `До верного ответа совсем немного: число должно попадать в допуск ${tolText}. Проверь округление на последнем шаге.`,
+        };
+      } else {
+        p.feedback = {
+          kind: 'bad', title: 'Пока неверно',
+          text: `Ответ не попадает в допуск ${tolText}. Проверь единицы и подстановку — можно попробовать снова или открыть подсказку.`,
+        };
+      }
+      p.srStatus = p.feedback.title + '. ' + p.feedback.text;
+    }
+    saveState();
+    render({ keepScroll: true });
+    focusAfterRender(p.answeredCorrectly ? '#calcNext' : '#calcAnswer');
+  }
+
+  function calcProgressPanelHtml() {
+    if (!CALC_TOPICS.length) return '';
+    const total = calcTotals();
+    const acc = total.attempts ? Math.round((total.correct / total.attempts) * 100) + '%' : '—';
+    const rows = CALC_TOPICS.map(t => {
+      const st = (state.calc && state.calc[t.id]) || { attempts: 0, correct: 0, solved: 0, analyzed: 0 };
+      const a = st.attempts ? Math.round((st.correct / st.attempts) * 100) + '%' : '—';
+      return `<li class="calc-progress-row">
+        <div class="calc-progress-row-head">
+          <span class="calc-progress-name">${escapeHtml(t.title)}</span>
+          <span class="calc-progress-acc" title="Доля верных проверок">${a}</span>
+        </div>
+        <div class="calc-progress-meta">
+          <span>самостоятельно: <b>${st.solved}</b></span>
+          <span>разобрано: <b>${st.analyzed}</b></span>
+          <span>верных проверок: <b>${st.correct}</b> из <b>${st.attempts}</b></span>
+        </div>
+      </li>`;
+    }).join('');
+    return `<section class="panel calc-progress-panel" id="calcProgressPanel" aria-labelledby="calcProgressTitle">
+      <div class="section-head" style="margin:0 0 8px">
+        <h3 class="section-title" id="calcProgressTitle">Расчётные задачи</h3>
+        <span class="hint">по темам · без XP</span>
+      </div>
+      <div class="calc-progress-summary">
+        <span class="stat-chip">Самостоятельно: <b>${total.solved}</b></span>
+        <span class="stat-chip">Разобрано: <b>${total.analyzed}</b></span>
+        <span class="stat-chip">Проверок: <b>${total.attempts}</b></span>
+        <span class="stat-chip">Точность: <b>${acc}</b></span>
+      </div>
+      <ul class="calc-progress-list">${rows}</ul>
+      <div class="calc-progress-actions">
+        <a class="btn btn-primary btn-sm" href="${calcHubHref()}">${ICON.bolt}<span>Открыть тренажёр «Расчётные задачи»</span></a>
+      </div>
+    </section>`;
+  }
+
+  function calcStepHtml(step, index) {
+    return `<li class="calc-step calc-step-${escapeHtml(step.kind)}">
+      <span class="calc-step-label">${index + 1}. ${escapeHtml(step.label)}</span>
+      <div class="calc-step-text">${escapeHtml(step.text)}</div>
+    </li>`;
+  }
+
+  function renderCalcProblems() {
+    const p = ui.drills.problems;
+    if (!p || !p.task) { clearCalcProblems(); return renderDrillsHub(); }
+    const task = p.task;
+    const topic = CALC_TOPIC_BY_ID.get(p.topicId) || CALC_TOPICS[0];
+    const st = calcStatsFor(p.topicId);
+    const ans = task.answer;
+    const locked = !!p.answeredCorrectly;
+    const accuracy = st.attempts ? Math.round((st.correct / st.attempts) * 100) + '%' : '—';
+    const topicOptions = CALC_TOPICS.map(t => `<option value="${escapeHtml(t.id)}"${t.id === p.topicId ? ' selected' : ''}>${escapeHtml(t.title)}</option>`).join('');
+    const levelOptions = CALC_LEVELS.map(l => `<option value="${escapeHtml(l.id)}"${l.id === p.levelId ? ' selected' : ''}>${escapeHtml(l.title)}</option>`).join('');
+    const stepsHtml = task.steps.map(calcStepHtml).join('');
+    const fb = p.feedback;
+    const feedbackHtml = `<div class="calc-feedback-slot" id="calcFeedback" role="status" aria-live="polite">${fb ? `<div class="feedback calc-feedback ${fb.kind === 'ok' ? 'is-ok' : 'is-bad'}">
+        <div class="feedback-head">${fb.kind === 'ok' ? ICON.circleCheck : ICON.circleX}<span>${escapeHtml(fb.title)}</span></div>
+        <div class="feedback-exp">${escapeHtml(fb.text)}</div>
+      </div>` : ''}</div>`;
+    const hintHtml = `<div class="calc-hint-box" id="calcHint"${p.hintShown ? '' : ' hidden'}>
+      <span class="calc-hint-ico" aria-hidden="true">${ICON.info}</span>
+      <div class="calc-hint-body">
+        <div class="calc-hint-title">Подсказка · первый шаг</div>
+        <p>${escapeHtml(task.hint)}</p>
+      </div>
+    </div>`;
+    const solutionHtml = `<section class="calc-solution" id="calcSolution" tabindex="-1" aria-labelledby="calcSolutionTitle"${p.solutionShown ? '' : ' hidden'}>
+      <div class="calc-solution-head">
+        <h3 class="calc-solution-title" id="calcSolutionTitle">Решение по шагам</h3>
+        <span class="calc-status-badge${p.resolved === 'analyzed' ? ' is-analyzed' : ''}">${p.resolved === 'analyzed' ? 'Разобрано' : 'Для самопроверки'}</span>
+      </div>
+      ${p.resolved === 'analyzed' ? `<p class="calc-solution-note">${ICON.info}<span>Решение открыто до верного ответа, поэтому задача отмечена как разобранная, а не решённая самостоятельно.</span></p>` : ''}
+      <ol class="calc-steps">${stepsHtml}</ol>
+    </section>`;
+    const helpText = `Округли ${CALC.roundingText(ans.decimals)}. Допуск: ${CALC.formatTolerance(ans)} (0,5 % от ответа, но не меньше половины последнего разряда). Принимаются запятая и точка: 12,5 или 12.5.${ans.unit ? '' : ' Ответ безразмерный.'}`;
+    const nextBtnClass = p.resolved ? 'btn-primary' : 'btn-soft';
+    return `<div class="page calc-page">
+      <div class="study-top calc-top">
+        <button type="button" class="back-btn" data-action="calc-home" aria-keyshortcuts="Escape">${ICON.arrowLeft}<span>Тренажёры</span></button>
+        <span class="counter">Задача №${p.taskNo}</span>
+      </div>
+      <div class="page-head calc-page-head">
+        <span class="eyebrow">Тренажёр · расчётные задачи</span>
+        <h2 class="page-title">Расчётные задачи</h2>
+        <p class="page-sub">Новые числа каждый запуск · ${CALC_TOPICS.length} тем · ${CALC_TEMPLATE_COUNT} шаблонов. Прямая ссылка: <code>#drills/problems</code>.</p>
+      </div>
+      <section class="panel calc-filters-panel" aria-label="Настройки задачи">
+        <div class="calc-filters">
+          <label class="calc-filter" for="calcTopic">
+            <span class="calc-filter-caption">Тема</span>
+            <span class="select-wrap"><select id="calcTopic" class="select">${topicOptions}</select></span>
+          </label>
+          <label class="calc-filter" for="calcLevel">
+            <span class="calc-filter-caption">Сложность</span>
+            <span class="select-wrap"><select id="calcLevel" class="select">${levelOptions}</select></span>
+          </label>
+        </div>
+        <p class="hint calc-filter-hint">${escapeHtml(topic.description || '')}</p>
+      </section>
+      <div class="calc-layout">
+        <article class="panel calc-task-card" aria-labelledby="calcTaskTitle">
+          <div class="calc-task-meta">
+            <span class="calc-badge calc-badge-topic">${escapeHtml(topic.title)}</span>
+            <span class="calc-badge">${escapeHtml(task.levelTitle)}</span>
+            <span class="calc-badge">${escapeHtml(task.templateTitle)}</span>
+          </div>
+          <h3 class="calc-task-title" id="calcTaskTitle">Условие задачи</h3>
+          <div class="calc-task-text">${escapeHtml(task.prompt)}</div>
+          <form class="calc-form" id="calcForm" novalidate autocomplete="off">
+            <label class="calc-answer-label" for="calcAnswer">Ответ</label>
+            <div class="calc-answer-row">
+              <div class="calc-field${fb && fb.kind === 'bad' ? ' is-wrong' : ''}${locked ? ' is-locked' : ''}">
+                <input class="calc-input" id="calcAnswer" name="calc-answer" type="text" inputmode="${ans.value < 0 ? 'text' : 'decimal'}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="например, 12,5" value="${escapeHtml(p.input)}" aria-describedby="calcHelp calcFeedback" aria-invalid="${fb && fb.kind === 'bad' ? 'true' : 'false'}"${locked ? ' disabled' : ''}>
+                ${ans.unit ? `<span class="calc-unit">${escapeHtml(ans.unit)}</span>` : ''}
+              </div>
+              <button type="submit" class="btn btn-primary calc-check"${locked ? ' disabled' : ''}>${ICON.check}<span>Проверить</span></button>
+            </div>
+            <p class="calc-help" id="calcHelp">${escapeHtml(helpText)}</p>
+          </form>
+          ${feedbackHtml}
+          <div class="calc-actions">
+            <button type="button" class="btn btn-soft" data-action="calc-hint" aria-expanded="${p.hintShown ? 'true' : 'false'}" aria-controls="calcHint">${ICON.info}<span>${p.hintShown ? 'Скрыть подсказку' : 'Подсказка'}</span></button>
+            <button type="button" class="btn btn-soft" data-action="calc-solution" aria-expanded="${p.solutionShown ? 'true' : 'false'}" aria-controls="calcSolution"${p.solutionShown ? ' disabled' : ''}>${ICON.eye}<span>${p.solutionShown ? 'Решение показано' : 'Показать решение'}</span></button>
+            <button type="button" class="btn ${nextBtnClass} calc-next-btn" id="calcNext" data-action="calc-next">${ICON.arrowRight}<span>Следующая задача</span></button>
+          </div>
+          ${hintHtml}
+          ${solutionHtml}
+        </article>
+        <aside class="panel calc-side" aria-label="Прогресс по выбранной теме">
+          <span class="eyebrow">Прогресс темы</span>
+          <h3 class="section-title calc-side-title">${escapeHtml(topic.title)}</h3>
+          <div class="calc-stat-grid">
+            <div class="calc-stat"><b>${st.solved}</b><span>самостоятельно</span></div>
+            <div class="calc-stat"><b>${st.analyzed}</b><span>разобрано</span></div>
+            <div class="calc-stat"><b>${st.attempts}</b><span>проверок</span></div>
+            <div class="calc-stat"><b>${accuracy}</b><span>точность</span></div>
+          </div>
+          <p class="hint calc-side-note">Верных проверок: <b>${st.correct}</b> из ${st.attempts}. В «разобранные» попадают задачи, где решение открыли до верного ответа; подсказка самостоятельность не отменяет.</p>
+          <p class="calc-xp-note">XP и серия за расчётные задачи не начисляются — прогресс ведётся по темам и не зависит от повторов.</p>
+          <a class="btn btn-ghost btn-sm btn-block calc-side-link" href="#progress">${ICON.list}<span>Весь прогресс</span></a>
+        </aside>
+      </div>
+      <p class="sr-only" id="calcSrStatus" role="status" aria-live="polite">${escapeHtml(p.srStatus || '')}</p>
+    </div>`;
   }
 
   // ======================================================================
@@ -3985,6 +4831,7 @@
     const drillTotal = drillAnswered + state.drills.match.matched + state.drills.match.mistakes;
     const drillGood = drillCorrect + state.drills.match.matched;
     const drillDone = drillAnswered + state.drills.match.matched;
+    const calcAll = calcTotals();
 
     const rows = TOPICS.map(t => {
       const st = topicStats(t);
@@ -4037,6 +4884,10 @@
         val: `${drillDone}`,
         label: `упражнений в тренажёрах · точность ${drillTotal ? pct(drillGood, drillTotal) + '%' : '—'}`,
       },
+      {
+        val: `${calcAll.solved}`,
+        label: `расчётных задач решено самостоятельно · разобрано: ${calcAll.analyzed} · проверок: ${calcAll.attempts}`,
+      },
     ].map(t => `<div class="stat-tile"><div class="stat-val">${t.val}</div><div class="stat-label">${escapeHtml(t.label)}</div></div>`).join('');
 
     return `<div class="page">
@@ -4083,11 +4934,13 @@
 
       <div class="stats-grid">${tiles}</div>
 
+      ${calcProgressPanelHtml()}
+
       ${mistakesPanelHtml()}
 
       <section class="panel transfer-panel">
         <h3>Перенос прогресса</h3>
-        <p class="hint">Скопируй код на телефоне и вставь на ноутбуке (или наоборот) — перенесутся XP, темы, карточки, квизы, серии, статистика тренажёров и результат диагностики.</p>
+        <p class="hint">Скопируй код на телефоне и вставь на ноутбуке (или наоборот) — перенесутся XP, темы, карточки, квизы, серии, статистика тренажёров (включая расчётные задачи) и результат диагностики.</p>
         <div class="transfer-actions">
           <button type="button" class="btn btn-soft" data-action="export-code">${ICON.copy}<span>Экспорт кода прогресса</span></button>
           <button type="button" class="btn btn-soft" data-action="import-code">${ICON.upload}<span>Импорт кода</span></button>
@@ -4150,6 +5003,16 @@
       state.drills.blitz.answered, state.drills.blitz.correct,
       state.drills.match.matched, state.drills.match.mistakes, state.drills.match.batches,
     ];
+    const ca = {};
+    let hasCalc = false;
+    for (const t of CALC_TOPICS) {
+      const x = state.calc && state.calc[t.id];
+      if (!x) continue;
+      if (x.attempts || x.correct || x.solved || x.analyzed) {
+        ca[t.id] = [x.attempts, x.correct, x.solved, x.analyzed];
+        hasCalc = true;
+      }
+    }
     const mi = {};
     const items = state.items || {};
     for (const key of Object.keys(items)) {
@@ -4192,6 +5055,7 @@
       tr,
       t: Date.now(),
     };
+    if (hasCalc) compact.ca = ca;
     if (dg) compact.dg = dg;
     return compact;
   }
@@ -4242,6 +5106,13 @@
       raw.drills.spot = { answered: p.d[0], correct: p.d[1] };
       raw.drills.blitz = { answered: p.d[2], correct: p.d[3] };
       raw.drills.match = { matched: p.d[4], mistakes: p.d[5], batches: p.d[6] };
+    }
+    if (p.ca && typeof p.ca === 'object' && !Array.isArray(p.ca)) {
+      for (const t of CALC_TOPICS) {
+        const row = p.ca[t.id];
+        if (!Array.isArray(row)) continue;
+        raw.calc[t.id] = { attempts: row[0], correct: row[1], solved: row[2], analyzed: row[3] };
+      }
     }
     if (Array.isArray(p.s)) {
       raw.streak = { current: p.s[0], best: p.s[1] };
@@ -4313,6 +5184,10 @@
       s.drills.spot.answered > 0 ||
       s.drills.blitz.answered > 0 ||
       s.drills.match.matched > 0 ||
+      CALC_TOPICS.some(t => {
+        const x = s.calc && s.calc[t.id];
+        return !!x && (x.attempts > 0 || x.correct > 0 || x.solved > 0 || x.analyzed > 0);
+      }) ||
       Object.keys(s.items).length > 0 ||
       Object.keys(s.ticketRuns).length > 0 ||
       !!s.diagnostic;
@@ -4322,7 +5197,12 @@
     const readN = TOPICS.filter(t => s.read[t.name]).length;
     const knowN = TICKETS.filter(t => s.cards[t.file] === 'know').length;
     const diag = s.diagnostic ? ` · диагностика: ${s.diagnostic.level} (${s.diagnostic.correct}/${s.diagnostic.total})` : '';
-    return `${s.xp} XP · тем прочитано: ${readN}/${TOPICS.length} · карточек изучено: ${knowN}/${TICKETS.length}${diag}`;
+    const calcDone = CALC_TOPICS.reduce((n, t) => {
+      const x = s.calc && s.calc[t.id];
+      return n + (x ? (x.solved || 0) + (x.analyzed || 0) : 0);
+    }, 0);
+    const calcPart = calcDone ? ` · расчётных задач: ${calcDone}` : '';
+    return `${s.xp} XP · тем прочитано: ${readN}/${TOPICS.length} · карточек изучено: ${knowN}/${TICKETS.length}${diag}${calcPart}`;
   }
 
   function applyImportedState(next) {
@@ -4344,7 +5224,7 @@
   }
 
   function resetProgress() {
-    const ok = window.confirm('Сбросить весь прогресс? XP, прочитанные темы, карточки, квизы, серии, статистика тренажёров и результат диагностики будут удалены. Сначала можно сделать экспорт кода.');
+    const ok = window.confirm('Сбросить весь прогресс? XP, прочитанные темы, карточки, квизы, серии, статистика тренажёров (включая расчётные задачи) и результат диагностики будут удалены. Сначала можно сделать экспорт кода.');
     if (!ok) return;
     state = defaultState();
     saveState();
@@ -4385,6 +5265,1171 @@
   }
 
   // ======================================================================
+  // 12b. Справочник: шпаргалки, формулы, реакции, термины
+  // ======================================================================
+
+  const REF_SECTIONS = [
+    { id: 'cheatsheets', label: 'Шпаргалки' },
+    { id: 'formulas', label: 'Формулы' },
+    { id: 'reactions', label: 'Реакции' },
+    { id: 'terms', label: 'Термины' },
+    { id: 'tables', label: 'Таблицы' },
+  ];
+
+  let refMathRetries = 0;
+  let refMathTimer = null;
+
+  function scheduleReferenceMathRetry() {
+    if (refMathTimer || refMathRetries >= 15) return;
+    refMathRetries++;
+    refMathTimer = setTimeout(() => {
+      refMathTimer = null;
+      if (window.katex && typeof window.katex.render === 'function') {
+        renderReferenceMath($('#app'));
+      } else {
+        scheduleReferenceMathRetry();
+      }
+    }, 450);
+  }
+
+  function fitReferenceMath(root) {
+    if (!root) return;
+    const nodes = root.querySelectorAll('.ref-math.is-rendered');
+    for (const el of nodes) {
+      if (!el.clientWidth) continue;
+      el.style.removeProperty('font-size');
+      const available = el.clientWidth;
+      const natural = el.scrollWidth;
+      if (available > 0 && natural > available + 1) {
+        let current = 16;
+        try { current = parseFloat(window.getComputedStyle(el).fontSize) || 16; } catch (err) { current = 16; }
+        const target = Math.max(current * 0.5, current * (available / natural) - 0.3);
+        el.style.fontSize = target.toFixed(2) + 'px';
+      }
+    }
+  }
+
+  function renderReferenceMath(root) {
+    if (!root) return;
+    const nodes = root.querySelectorAll('.ref-math');
+    if (!nodes.length) return;
+    if (!window.katex || typeof window.katex.render !== 'function') {
+      scheduleReferenceMathRetry();
+      return;
+    }
+    refMathRetries = 0;
+    for (const el of nodes) {
+      const tex = el.getAttribute('data-latex') || '';
+      const display = el.getAttribute('data-display') !== 'inline';
+      try {
+        window.katex.render(tex, el, { displayMode: display, throwOnError: true, strict: 'ignore', trust: false });
+        el.classList.add('is-rendered');
+        el.classList.remove('is-failed');
+      } catch (err) {
+        el.classList.add('is-failed');
+        el.classList.remove('is-rendered');
+        el.innerHTML = '<code>' + escapeHtml(tex) + '</code>';
+        if (window.console && console.warn) console.warn('KaTeX reference render error:', el.getAttribute('data-formula-id') || '', err && err.message ? err.message : err);
+      }
+    }
+    fitReferenceMath(root);
+  }
+
+  function fitReferenceMathForPrint(root) {
+    if (!root) return;
+    const nodes = root.querySelectorAll('.ref-math.is-rendered');
+    const targetWidth = 640; // печатная область A4 с учётом полей и внутренних отступов карточек
+    for (const el of nodes) {
+      el.style.removeProperty('font-size');
+      const natural = el.scrollWidth;
+      if (!natural) continue;
+      let current = 16;
+      try { current = parseFloat(window.getComputedStyle(el).fontSize) || 16; } catch (err) { current = 16; }
+      if (natural > targetWidth) {
+        const target = Math.max(current * 0.5, current * (targetWidth / natural) - 0.3);
+        el.style.fontSize = target.toFixed(2) + 'px';
+      }
+    }
+  }
+
+  function refSourceHtml(sources) {
+    const list = Array.isArray(sources) ? sources : [];
+    const seen = new Set();
+    return list.map(src => {
+      const topic = src && src.topic ? String(src.topic) : '';
+      if (!topic || !topicMap.has(topic) || seen.has(topic)) return '';
+      seen.add(topic);
+      return `<button type="button" class="ref-source-link" data-action="route-summary" data-topic="${escapeHtml(topic)}" title="Открыть конспект темы «${escapeHtml(topic)}»">${ICON.book}<span>Конспект: ${escapeHtml(topic)}</span></button>`;
+    }).join('');
+  }
+
+  function refControlsHtml(section) {
+    if (section !== 'formulas') return '';
+    const current = ui.reference.topic || 'all';
+    const opts = [`<option value="all"${current === 'all' ? ' selected' : ''}>Все темы</option>`].concat(
+      TOPICS.map(t => `<option value="${escapeHtml(t.name)}"${current === t.name ? ' selected' : ''}>${escapeHtml(t.name)}</option>`)
+    ).join('');
+    const hide = !!ui.reference.hideExplanations;
+    const total = FORMULAS.length + COMPOUNDS.length;
+    const shown = (current === 'all' ? FORMULAS.length : FORMULAS.filter(f => f.topic === current).length)
+      + (current === 'all' ? COMPOUNDS.length : COMPOUNDS.filter(c => c.topic === current).length);
+    return `<div class="ref-controls" id="refControls">
+      <div class="ref-filter-field">
+        <label for="refTopic">Тема</label>
+        <div class="select-wrap ref-select-wrap"><select id="refTopic" class="select">${opts}</select></div>
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm ref-explain-toggle${hide ? ' is-active' : ''}" id="refToggleExplain" data-action="ref-toggle-explain" aria-pressed="${hide}">${ICON.eye}<span>${hide ? 'Показать пояснения' : 'Скрыть пояснения'}</span></button>
+      <span class="ref-controls-meta" aria-live="polite">${shown === total ? 'Все ' + total : shown + ' из ' + total} ${plural(shown, 'формула', 'формулы', 'формул')}</span>
+    </div>`;
+  }
+
+  function cheatCardHtml(sheet, index) {
+    const defs = Array.isArray(sheet.keyDefinitions) ? sheet.keyDefinitions : [];
+    const pitfalls = Array.isArray(sheet.pitfalls) ? sheet.pitfalls : [];
+    const formulas = (Array.isArray(sheet.formulaIds) ? sheet.formulaIds : []).map(id => FORMULA_BY_ID.get(String(id))).filter(Boolean);
+    const self = sheet.selfCheck || {};
+    const defsHtml = defs.map(d => `<div class="cheat-def"><dt>${inlineMd(d.term)}</dt><dd>${inlineMd(d.definition)}</dd></div>`).join('');
+    const formulasHtml = formulas.map(f => `<div class="cheat-formula">
+      <span class="cheat-formula-name">${escapeHtml(f.name)}</span>
+      <span class="ref-math ref-math-inline" data-latex="${escapeHtml(f.latex)}" data-display="inline" data-formula-id="${escapeHtml(f.id)}"><code class="ref-math-fallback">${escapeHtml(f.latex)}</code></span>
+    </div>`).join('');
+    const pitfallsHtml = pitfalls.map(p => `<li>${inlineMd(p)}</li>`).join('');
+    return `<article class="ref-card cheat-card" id="ref-cheat-${escapeHtml(sheet.id)}" data-cheat-id="${escapeHtml(sheet.id)}">
+      <header class="cheat-head">
+        <span class="cheat-no" aria-hidden="true">${String(index + 1).padStart(2, '0')}</span>
+        <div class="cheat-head-main">
+          <h3 class="cheat-title">${escapeHtml(sheet.title || sheet.topic)}</h3>
+          <span class="cheat-topic">${escapeHtml(sheet.topic)}</span>
+        </div>
+      </header>
+      <section class="cheat-section cheat-main">
+        <h4 class="cheat-label">Главная идея</h4>
+        <p>${inlineMd(sheet.mainIdea || '')}</p>
+      </section>
+      <section class="cheat-section">
+        <h4 class="cheat-label">Ключевые определения</h4>
+        <dl class="cheat-defs">${defsHtml}</dl>
+      </section>
+      ${formulasHtml ? `<section class="cheat-section">
+        <h4 class="cheat-label">Формулы</h4>
+        <div class="cheat-formulas">${formulasHtml}</div>
+      </section>` : ''}
+      <section class="cheat-section">
+        <h4 class="cheat-label">Типичные ошибки</h4>
+        <ul class="cheat-pitfalls">${pitfallsHtml}</ul>
+      </section>
+      <section class="cheat-section cheat-selfcheck">
+        <h4 class="cheat-label">Самопроверка</h4>
+        <p class="cheat-question">${inlineMd(self.question || '')}</p>
+        <details class="ref-details cheat-answer">
+          <summary>Показать ответ</summary>
+          <p>${inlineMd(self.answer || '')}</p>
+        </details>
+      </section>
+      <footer class="ref-card-foot">${refSourceHtml(sheet.source)}</footer>
+    </article>`;
+  }
+
+  function renderCheatsheets() {
+    if (!CHEAT_SHEETS.length) return refEmpty('Шпаргалки не загружены', 'Проверьте подключение reference/cheatsheets.js.');
+    const ordered = CHEAT_SHEETS.slice().sort((a, b) => topicPos(a.topic) - topicPos(b.topic));
+    return `<div class="ref-cheat-list">${ordered.map((s, i) => cheatCardHtml(s, i)).join('')}</div>`;
+  }
+
+  function formulaCardHtml(f, hide) {
+    const symbols = (Array.isArray(f.symbols) ? f.symbols : []).map(s => `<li>${inlineMd(s)}</li>`).join('');
+    const aliases = Array.isArray(f.aliases) && f.aliases.length
+      ? `<p class="ref-aliases"><span class="ref-label">Синонимы:</span> ${f.aliases.map(a => escapeHtml(a)).join(' · ')}</p>` : '';
+    return `<article class="ref-card ref-formula-card" id="ref-formula-${escapeHtml(f.id)}" data-formula-id="${escapeHtml(f.id)}">
+      <header class="ref-card-head">
+        <div class="ref-card-title-wrap">
+          <h3 class="ref-card-title">${escapeHtml(f.name)}</h3>
+          <span class="ref-card-id">${escapeHtml(f.id)}</span>
+        </div>
+      </header>
+      <div class="ref-math" data-latex="${escapeHtml(f.latex)}" data-formula-id="${escapeHtml(f.id)}"><code class="ref-math-fallback">${escapeHtml(f.latex)}</code></div>
+      <p class="ref-plain"><span class="ref-label">Запись:</span> ${escapeHtml(f.plain)}</p>
+      <div class="ref-explain"${hide ? ' hidden' : ''}>
+        <div class="ref-explain-block">
+          <div class="ref-block-label">Назначение</div>
+          <p>${inlineMd(f.purpose)}</p>
+        </div>
+        <div class="ref-explain-block">
+          <div class="ref-block-label">Символы и единицы</div>
+          <ul class="ref-symbol-list">${symbols}</ul>
+        </div>
+        <div class="ref-explain-block">
+          <div class="ref-block-label">Условия применения</div>
+          <p>${inlineMd(f.conditions)}</p>
+        </div>
+        ${aliases}
+      </div>
+      ${hide ? `<p class="ref-selfcheck-note">${ICON.eye}<span>Самопроверка: пояснения скрыты. Вспомните смысл формулы, затем нажмите «Показать пояснения».</span></p>` : ''}
+      <footer class="ref-card-foot">${refSourceHtml(f.source)}</footer>
+    </article>`;
+  }
+
+  function renderFormulas() {
+    if (!FORMULAS.length && !COMPOUNDS.length) return refEmpty('Формулы не загружены', 'Проверьте подключение reference/formulas.js.');
+    const current = ui.reference.topic || 'all';
+    const hide = !!ui.reference.hideExplanations;
+    const list = current === 'all' ? FORMULAS : FORMULAS.filter(f => f.topic === current);
+    const compounds = (current === 'all' ? COMPOUNDS.slice() : COMPOUNDS.filter(c => c.topic === current))
+      .sort((a, b) => topicPos(a.topic) - topicPos(b.topic) || String(a.name).localeCompare(String(b.name), 'ru'));
+    if (!list.length && !compounds.length) return refEmpty('В этой теме пока нет формул', 'Выберите другую тему в фильтре.');
+    const groups = TOPICS.map(topic => ({
+      topic,
+      items: list.filter(f => f.topic === topic.name),
+    })).filter(g => g.items.length);
+    const known = new Set(TOPICS.map(t => t.name));
+    const rest = list.filter(f => !known.has(f.topic));
+    if (rest.length) groups.push({ topic: { name: rest[0].topic, short: rest[0].topic }, items: rest });
+    const formulaSections = groups.map(g => `<section class="ref-group" aria-labelledby="ref-group-${slugId(g.topic.name)}">
+      <div class="ref-group-head">
+        <h3 class="ref-group-title" id="ref-group-${slugId(g.topic.name)}">${escapeHtml(g.topic.name)}</h3>
+        <span class="ref-group-count">${countWord(g.items.length, 'формула', 'формулы', 'формул')}</span>
+      </div>
+      <div class="ref-formula-grid">${g.items.map(f => formulaCardHtml(f, hide)).join('')}</div>
+    </section>`).join('');
+    const compoundsSection = compounds.length ? `<section class="ref-group ref-compounds-group" aria-labelledby="ref-compounds-title">
+      <div class="ref-group-head">
+        <h3 class="ref-group-title" id="ref-compounds-title">Формулы веществ</h3>
+        <span class="ref-group-count">${countWord(compounds.length, 'вещество', 'вещества', 'веществ')}</span>
+      </div>
+      <p class="hint ref-compounds-lead">Короткие карточки распространённых веществ: формула, название, синонимы и пояснение. Их можно найти поиском по формуле или названию.</p>
+      <div class="ref-compound-grid">${compounds.map(compoundCardHtml).join('')}</div>
+    </section>` : '';
+    return formulaSections + compoundsSection;
+  }
+
+  function compoundCardHtml(c) {
+    const syn = Array.isArray(c.synonyms) ? c.synonyms.filter(Boolean) : [];
+    return `<article class="ref-card ref-compound-card" id="ref-compound-${escapeHtml(c.id)}" data-compound-id="${escapeHtml(c.id)}" data-formula="${escapeHtml(c.formula)}">
+      <header class="ref-card-head">
+        <div class="ref-card-title-wrap">
+          <h3 class="ref-card-title">${escapeHtml(c.name)}</h3>
+          <span class="ref-card-id">${escapeHtml(c.id)}</span>
+        </div>
+        <span class="ref-pill ref-compound-topic">${escapeHtml(c.topic || '')}</span>
+      </header>
+      <div class="ref-compound-formula" aria-label="Химическая формула ${escapeHtml(c.formula)}">${molarFormulaHtml(c.formula)}</div>
+      ${syn.length ? `<p class="ref-aliases"><span class="ref-label">Синонимы:</span> ${syn.map(escapeHtml).join(' · ')}</p>` : ''}
+      <p class="ref-compound-note">${inlineMd(c.note || '')}</p>
+    </article>`;
+  }
+
+  function slugId(value) {
+    let hash = 0;
+    const str = String(value || '');
+    for (let i = 0; i < str.length; i++) hash = ((hash << 5) - hash + str.charCodeAt(i)) | 0;
+    return 'g' + Math.abs(hash).toString(36);
+  }
+
+  function chargeHtml(charge) {
+    const q = Number(charge) || 0;
+    if (!q) return '';
+    const mag = Math.abs(q);
+    const sign = q > 0 ? '+' : '−';
+    return `<sup>${mag === 1 ? '' : mag}${sign}</sup>`;
+  }
+
+  function molarFormulaHtml(formula) {
+    return escapeHtml(formula == null ? '' : formula).replace(/([A-Za-z\)\]])(\d+)/g, '$1<sub>$2</sub>');
+  }
+
+  function speciesHtml(sp) {
+    const coef = Number(sp.coef) || 1;
+    const phase = sp.phase === 's' ? '↓' : sp.phase === 'g' ? '↑' : '';
+    return `<span class="reaction-species">${coef !== 1 ? `<span class="reaction-coef">${coef}</span>` : ''}${molarFormulaHtml(sp.formula)}${chargeHtml(sp.charge)}${phase ? `<span class="reaction-phase">${phase}</span>` : ''}</span>`;
+  }
+
+  function reactionSideHtml(side) {
+    return (Array.isArray(side) ? side : []).map(sp => speciesHtml(sp)).join('<span class="reaction-plus"> + </span>');
+  }
+
+  function speciesPlain(sp) {
+    const coef = Number(sp.coef) || 1;
+    const q = Number(sp.charge) || 0;
+    const charge = q ? (Math.abs(q) === 1 ? '' : Math.abs(q)) + (q > 0 ? '+' : '-') : '';
+    return (coef !== 1 ? coef : '') + String(sp.formula || '') + charge;
+  }
+
+  function reactionPlainText(r) {
+    return (r.reactants || []).map(speciesPlain).join(' + ') + (r.reversible ? ' ⇌ ' : ' → ') + (r.products || []).map(speciesPlain).join(' + ');
+  }
+
+  function reactionCardHtml(r) {
+    return `<article class="ref-card ref-reaction-card" id="ref-reaction-${escapeHtml(r.id)}" data-reaction-id="${escapeHtml(r.id)}">
+      <header class="ref-card-head">
+        <h3 class="ref-card-title">${escapeHtml(r.title)}</h3>
+        <span class="ref-pill ${r.reversible ? 'is-reversible' : 'is-irreversible'}">${r.reversible ? 'Обратимая' : 'Необратимая'}</span>
+      </header>
+      <div class="ref-equation" role="math" aria-label="${escapeHtml(reactionPlainText(r))}">
+        <span class="reaction-side">${reactionSideHtml(r.reactants)}</span>
+        <span class="reaction-arrow" aria-hidden="true">${r.reversible ? '⇌' : '→'}</span>
+        <span class="reaction-side">${reactionSideHtml(r.products)}</span>
+      </div>
+      <dl class="ref-meta-list">
+        <div><dt>Тип</dt><dd>${inlineMd(r.type || '')}</dd></div>
+        <div><dt>Условия</dt><dd>${inlineMd(r.conditions || '')}</dd></div>
+        ${r.note ? `<div><dt>Примечание</dt><dd>${inlineMd(r.note)}</dd></div>` : ''}
+      </dl>
+      <footer class="ref-card-foot">${refSourceHtml(r.source)}</footer>
+    </article>`;
+  }
+
+  function renderReactions() {
+    if (!REACTIONS.length) return refEmpty('Реакции не загружены', 'Проверьте подключение reference/reactions.js.');
+    const groups = TOPICS.map(topic => ({ topic, items: REACTIONS.filter(r => r.topic === topic.name) })).filter(g => g.items.length);
+    const known = new Set(TOPICS.map(t => t.name));
+    const rest = REACTIONS.filter(r => !known.has(r.topic));
+    if (rest.length) groups.push({ topic: { name: rest[0].topic }, items: rest });
+    return groups.map(g => `<section class="ref-group" aria-labelledby="ref-rgroup-${slugId(g.topic.name)}">
+      <div class="ref-group-head">
+        <h3 class="ref-group-title" id="ref-rgroup-${slugId(g.topic.name)}">${escapeHtml(g.topic.name)}</h3>
+        <span class="ref-group-count">${countWord(g.items.length, 'уравнение', 'уравнения', 'уравнений')}</span>
+      </div>
+      <div class="ref-reaction-list">${g.items.map(reactionCardHtml).join('')}</div>
+    </section>`).join('');
+  }
+
+  function refRelatedHtml(term) {
+    const formulas = (Array.isArray(term.relatedFormulas) ? term.relatedFormulas : []).map(id => FORMULA_BY_ID.get(String(id))).filter(Boolean);
+    const reactions = (Array.isArray(term.relatedReactions) ? term.relatedReactions : []).map(id => REACTION_BY_ID.get(String(id))).filter(Boolean);
+    if (!formulas.length && !reactions.length) return '';
+    const fHtml = formulas.map(f => `<button type="button" class="ref-related-link" data-action="ref-goto-formula" data-id="${escapeHtml(f.id)}"><span class="ref-related-kind">Формула</span><span>${escapeHtml(f.name)}</span></button>`).join('');
+    const rHtml = reactions.map(r => `<button type="button" class="ref-related-link" data-action="ref-goto-reaction" data-id="${escapeHtml(r.id)}"><span class="ref-related-kind">Реакция</span><span>${escapeHtml(r.title)}</span></button>`).join('');
+    return `<div class="ref-related"><span class="ref-related-label">Связанные материалы</span><div class="ref-related-links">${fHtml}${rHtml}</div></div>`;
+  }
+
+  function termCardHtml(term) {
+    const syn = (Array.isArray(term.synonyms) ? term.synonyms : []).filter(Boolean);
+    const synHtml = syn.length
+      ? `<div class="ref-term-syn"><span class="ref-label">Синонимы:</span> ${syn.map(s => escapeHtml(s)).join(' · ')}</div>` : '';
+    return `<article class="ref-card ref-term-card" id="ref-term-${escapeHtml(term.id)}" data-term-id="${escapeHtml(term.id)}">
+      <header class="ref-card-head">
+        <h3 class="ref-card-title">${escapeHtml(term.term)}</h3>
+      </header>
+      ${synHtml}
+      <p class="ref-term-def">${inlineMd(term.definition)}</p>
+      ${refRelatedHtml(term)}
+      <footer class="ref-card-foot">${refSourceHtml(term.source)}</footer>
+    </article>`;
+  }
+
+  function renderTerms() {
+    if (!TERMS.length) return refEmpty('Термины не загружены', 'Проверьте подключение reference/terms.js.');
+    const groups = TOPICS.map(topic => ({ topic, items: TERMS.filter(t => t.topic === topic.name) })).filter(g => g.items.length);
+    const known = new Set(TOPICS.map(t => t.name));
+    const rest = TERMS.filter(t => !known.has(t.topic));
+    if (rest.length) groups.push({ topic: { name: rest[0].topic }, items: rest });
+    return groups.map(g => `<section class="ref-group" aria-labelledby="ref-tgroup-${slugId(g.topic.name)}">
+      <div class="ref-group-head">
+        <h3 class="ref-group-title" id="ref-tgroup-${slugId(g.topic.name)}">${escapeHtml(g.topic.name)}</h3>
+        <span class="ref-group-count">${countWord(g.items.length, 'термин', 'термина', 'терминов')}</span>
+      </div>
+      <div class="ref-term-list">${g.items.map(termCardHtml).join('')}</div>
+    </section>`).join('');
+  }
+
+  function refEmpty(title, text) {
+    return `<div class="empty-state">${ICON.book}<div class="empty-title">${escapeHtml(title)}</div><p class="hint">${escapeHtml(text)}</p></div>`;
+  }
+
+  function renderTables() {
+    const hasPeriodic = !!(PERIODIC && PERIODIC_LIST.length);
+    const hasSol = !!SOLUBILITY;
+    if (!hasPeriodic && !hasSol) {
+      return refEmpty('Таблицы не загружены', 'Проверьте файлы periodic_data.js, solubility_data.js и atomic_weights.js рядом с index.html.');
+    }
+    const cards = [];
+    if (hasPeriodic) {
+      cards.push(`<button type="button" class="ref-table-card ref-table-card-periodic" data-action="open-periodic" aria-haspopup="dialog">
+        <span class="ref-table-card-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="4" height="4" rx=".8"/><rect x="10" y="4" width="4" height="4" rx=".8"/><rect x="17" y="4" width="4" height="4" rx=".8"/><rect x="3" y="10" width="4" height="4" rx=".8"/><rect x="10" y="10" width="4" height="4" rx=".8"/><rect x="17" y="10" width="4" height="4" rx=".8"/><rect x="3" y="16" width="4" height="4" rx=".8"/><rect x="10" y="16" width="4" height="4" rx=".8"/></svg>
+        </span>
+        <span class="ref-table-card-eyebrow">Периодическая система</span>
+        <span class="ref-table-card-title">Таблица Менделеева</span>
+        <span class="ref-table-card-text">Все 118 элементов в короткой 18-колоночной форме: периоды, группы, отдельные ряды лантаноидов и актиноидов. В клетке — символ, Z, русское название и атомная масса; клик по клетке открывает карточку элемента.</span>
+        <span class="ref-table-card-meta"><span class="ref-table-chip">118 элементов</span><span class="ref-table-chip">7 периодов · 18 групп</span><span class="ref-table-chip">IUPAC/CIAAW 2024</span></span>
+        <span class="ref-table-card-cta">Открыть таблицу <span aria-hidden="true">→</span></span>
+      </button>`);
+    }
+    if (hasSol) {
+      cards.push(`<button type="button" class="ref-table-card ref-table-card-sol" data-action="open-solubility" aria-haspopup="dialog">
+        <span class="ref-table-card-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2c3.3 4.1 5.6 7 5.6 10.2a5.6 5.6 0 0 1-11.2 0C6.4 10.2 8.7 7.3 12 3.2z"/><path d="M8.3 14.6c.5 1.8 1.8 2.8 3.7 2.9"/></svg>
+        </span>
+        <span class="ref-table-card-eyebrow">Вода · 20–25 °C</span>
+        <span class="ref-table-card-title">Растворимость</span>
+        <span class="ref-table-card-text">16 катионов × 12 анионов: средние соли, кислоты (столбец H⁺) и основания (строка OH⁻). Обозначения Р/М/Н/—, источник и условия — внутри окна; подсветка строки и столбца, карточка каждой клетки, липкие заголовки.</span>
+        <span class="ref-table-card-meta"><span class="ref-table-chip">16 × 12 = 192 клетки</span><span class="ref-table-chip">ФИПИ · ЕГЭ-2026</span><span class="ref-table-chip">Р / М / Н / —</span></span>
+        <span class="ref-table-card-cta">Открыть таблицу <span aria-hidden="true">→</span></span>
+      </button>`);
+    }
+    return `<div class="ref-tables-page">
+      <div class="ref-tables-intro">
+        <span class="eyebrow">Справочник · таблицы</span>
+        <h3 class="ref-tables-title">Две таблицы, которые всегда под рукой</h3>
+        <p class="ref-tables-lead">Открываются в одном окне поверх страницы; на телефоне — на весь экран. Внутри — легенда, источник и условия, клавиатурная навигация и карточка каждого элемента или клетки.</p>
+      </div>
+      <div class="ref-table-grid">${cards.join('')}</div>
+    </div>`;
+  }
+
+  function renderReference() {
+    if (!CHEAT_SHEETS.length && !FORMULAS.length && !REACTIONS.length && !TERMS.length && !(PERIODIC && PERIODIC_LIST.length) && !SOLUBILITY) {
+      return `<div class="page reference-page"><div class="page-head"><span class="eyebrow">Справочник</span><h2 class="page-title">Справочник</h2></div>${refEmpty('Данные справочника не загружены', 'Проверьте файлы в папке reference/ рядом с index.html.')}</div>`;
+    }
+    if (!REF_SECTIONS.some(s => s.id === ui.reference.section)) ui.reference.section = 'cheatsheets';
+    const section = ui.reference.section;
+    const hide = section === 'formulas' && !!ui.reference.hideExplanations;
+    const canPrint = section === 'cheatsheets' || section === 'formulas';
+    let content = '';
+    if (section === 'formulas') content = renderFormulas();
+    else if (section === 'reactions') content = renderReactions();
+    else if (section === 'terms') content = renderTerms();
+    else if (section === 'tables') content = renderTables();
+    else content = renderCheatsheets();
+    const tabsHtml = REF_SECTIONS.map(s => `<button type="button" class="seg-btn ref-tab${s.id === section ? ' is-active' : ''}" data-action="ref-section" data-section="${s.id}" aria-pressed="${s.id === section}"><span>${s.label}</span></button>`).join('');
+    return `<div class="page reference-page${hide ? ' is-selfcheck' : ''}" data-ref-section="${escapeHtml(section)}">
+      <div class="ref-top">
+        <div class="ref-top-main">
+          <span class="eyebrow">Справочник</span>
+          <h2 class="page-title">Справочник</h2>
+          <p class="page-sub">${CHEAT_SHEETS.length} шпаргалок · ${FORMULAS.length} расчётных формул · ${COMPOUNDS.length} формул веществ · ${REACTIONS.length} реакций · ${TERMS.length} терминов · 2 таблицы. Всё — из конспектов, карточек и study pack.</p>
+        </div>
+        ${canPrint ? `<button type="button" class="btn btn-ghost ref-print-btn" data-action="ref-print">${ICON.print}<span>Печать</span></button>` : ''}
+      </div>
+      <div class="ref-tabs" role="group" aria-label="Разделы справочника">${tabsHtml}</div>
+      ${refControlsHtml(section)}
+      <div class="ref-content" id="refContent">${content}</div>
+    </div>`;
+  }
+
+  function focusAfterRender(selector) {
+    const el = selector ? $(selector) : null;
+    if (!el) return;
+    try { el.focus({ preventScroll: true }); } catch (err) { try { el.focus(); } catch (e2) { /* ignore */ } }
+  }
+
+  function scrollToReferenceAnchor(id) {
+    const target = id ? document.getElementById(id) : null;
+    if (!target) return;
+    target.classList.add('is-ref-highlight');
+    try { target.scrollIntoView({ block: 'start' }); } catch (err) { target.scrollIntoView(); }
+    setTimeout(() => target.classList.remove('is-ref-highlight'), 1800);
+  }
+
+  function prepareReferencePrint() {
+    if (activeTab !== 'reference') return;
+    const root = $('#app');
+    if (!root) return;
+    if (!document.body.classList.contains('is-printing-reference')) {
+      document.body.classList.add('is-printing-reference');
+      root.querySelectorAll('details.ref-details').forEach(d => {
+        d.dataset.refWasOpen = d.open ? '1' : '0';
+        d.open = true;
+      });
+      root.querySelectorAll('.ref-explain[hidden]').forEach(el => {
+        el.dataset.refWasHidden = '1';
+        el.hidden = false;
+      });
+    }
+    fitReferenceMath(root);
+    fitReferenceMathForPrint(root);
+  }
+
+  function cleanupReferencePrint() {
+    if (!document.body.classList.contains('is-printing-reference')) return;
+    document.body.classList.remove('is-printing-reference');
+    const root = $('#app');
+    if (root) {
+      root.querySelectorAll('details.ref-details[data-ref-was-open]').forEach(d => {
+        d.open = d.dataset.refWasOpen === '1';
+        delete d.dataset.refWasOpen;
+      });
+      root.querySelectorAll('.ref-explain[data-ref-was-hidden]').forEach(el => {
+        el.hidden = true;
+        delete el.dataset.refWasHidden;
+      });
+      fitReferenceMath(root);
+    }
+  }
+
+  function printReference() {
+    if (activeTab !== 'reference') return;
+    trackGoal('cheatsheet_printed', { scope: ui.reference.section });
+    prepareReferencePrint();
+    window.print();
+  }
+
+  // ---- Калькулятор молярной массы (общая логика для десктопа и мобильной панели) ----
+
+  const molarUi = {
+    mobileOpen: false,
+    lastFocus: null,
+    debounce: null,
+    resultVisible: false,
+    lastResult: null,
+    lastTrackedSig: null,
+  };
+
+  function isMobileMolar() {
+    return !!(window.matchMedia && window.matchMedia('(max-width: 680px)').matches);
+  }
+
+  function updateMolarClear() {
+    const inp = $('#molarInput');
+    const btn = $('#molarClear');
+    if (btn) btn.hidden = !(inp && inp.value);
+  }
+
+  function molarResultHtml(r) {
+    if (!r || !r.ok) {
+      const isNoStandard = r && r.code === 'no_standard_weight';
+      const title = isNoStandard ? 'Нужна стандартная атомная масса' : 'Проверьте формулу';
+      const parsed = isNoStandard && r.formula
+        ? `<p class="molar-alert-parsed">Формула разобрана: <span class="molar-formula-inline">${molarFormulaHtml(r.formula)}</span>, атомов: ${Number(r.totalAtoms) || 0}.</p>` : '';
+      return `<div class="molar-alert${isNoStandard ? ' is-notice' : ''}" role="alert" data-code="${escapeHtml((r && r.code) || 'error')}">
+        <div class="molar-alert-title">${escapeHtml(title)}</div>
+        <p>${escapeHtml((r && r.message) || 'Не удалось выполнить расчёт.')}</p>
+        ${parsed}
+      </div>`;
+    }
+    const rows = r.elements.map(e => `<tr data-symbol="${escapeHtml(e.symbol)}" data-percent="${Number(e.percent).toFixed(2)}" data-percent-units="${e.percentUnits}">
+      <th scope="row"><span class="molar-el-symbol">${escapeHtml(e.symbol)}</span><span class="molar-el-name">${escapeHtml(e.name)}</span></th>
+      <td>${e.count}</td>
+      <td>${escapeHtml(e.contributionText)}</td>
+      <td>${escapeHtml(e.percentText)}&nbsp;%</td>
+    </tr>`).join('');
+    const sumText = Number(r.percentSumUnits / 100).toFixed(2).replace('.', ',');
+    return `<div class="molar-summary">
+      <div class="molar-summary-main">
+        <span class="molar-summary-label">Формула</span>
+        <span class="molar-summary-formula">${molarFormulaHtml(r.formula)}</span>
+      </div>
+      <div class="molar-summary-answer">
+        <span class="molar-summary-label">Молярная масса</span>
+        <span class="molar-summary-value"><b data-molar-mass="${Number(r.molarMass.toFixed(3))}">${escapeHtml(r.molarMassText)}</b><span>г/моль</span></span>
+      </div>
+    </div>
+    <div class="molar-table-wrap" tabindex="0" role="region" aria-label="Элементы, число атомов, вклад в массу и массовая доля">
+      <table class="molar-table">
+        <thead><tr><th scope="col">Элемент</th><th scope="col">Атомов</th><th scope="col">Вклад,<br>г/моль</th><th scope="col">Массовая<br>доля</th></tr></thead>
+        <tbody>${rows}</tbody>
+        <tfoot><tr><td colspan="3">Сумма массовых долей</td><td data-percent-sum="100.00">${sumText}&nbsp;%</td></tr></tfoot>
+      </table>
+    </div>
+    <p class="molar-footnote">${escapeHtml(r.precisionNote || '')} Таблица: IUPAC, CIAAW 2024 (abridged).</p>`;
+  }
+
+  function setMolarResult(result) {
+    const box = $('#molarResult');
+    const bar = $('#molarBar');
+    if (!box) return;
+    molarUi.lastResult = result || null;
+    if (!result) {
+      box.hidden = true;
+      box.innerHTML = '';
+      molarUi.resultVisible = false;
+      if (bar) bar.classList.remove('is-expanded');
+      return;
+    }
+    box.innerHTML = molarResultHtml(result);
+    box.hidden = false;
+    molarUi.resultVisible = true;
+    if (bar) bar.classList.add('is-expanded');
+  }
+
+  function hideMolarResult() {
+    setMolarResult(null);
+  }
+
+  function runMolarCalculation() {
+    const inp = $('#molarInput');
+    if (!inp) return null;
+    updateMolarClear();
+    const raw = String(inp.value || '').trim();
+    if (!raw) {
+      hideMolarResult();
+      return null;
+    }
+    let result;
+    if (!window.MolarMass || typeof window.MolarMass.calculate !== 'function') {
+      result = { ok: false, code: 'not-loaded', message: 'Модуль расчёта молярной массы не загружен (molar_mass.js).' };
+    } else {
+      result = window.MolarMass.calculate(raw);
+    }
+    setMolarResult(result);
+    if (result && result.ok) {
+      const sig = String(result.formula || raw) + '|' + String(result.molarMass);
+      if (molarUi.lastTrackedSig !== sig) {
+        molarUi.lastTrackedSig = sig;
+        trackGoal('molar_mass_calculated');
+      }
+    }
+    return result;
+  }
+
+  function scheduleMolarLive() {
+    if (molarUi.debounce) clearTimeout(molarUi.debounce);
+    molarUi.debounce = setTimeout(() => {
+      molarUi.debounce = null;
+      runMolarCalculation();
+    }, 180);
+  }
+
+  function syncMolarDialogAttrs(open) {
+    const panel = $('#molarPanel');
+    const trigger = $('#molarTrigger');
+    const bar = $('#molarBar');
+    if (bar) bar.classList.toggle('is-open', open);
+    if (trigger) trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (panel) {
+      if (open && isMobileMolar()) {
+        panel.setAttribute('role', 'dialog');
+        panel.setAttribute('aria-modal', 'true');
+      } else {
+        panel.setAttribute('role', 'region');
+        panel.removeAttribute('aria-modal');
+      }
+    }
+  }
+
+  function openMolarMobile() {
+    if (molarUi.mobileOpen) return;
+    molarUi.mobileOpen = true;
+    molarUi.lastFocus = document.activeElement;
+    if (isMobileMolar()) document.body.classList.add('molar-open');
+    syncMolarDialogAttrs(true);
+    updateMolarClear();
+    const inp = $('#molarInput');
+    if (inp) { try { inp.focus({ preventScroll: true }); } catch (err) { try { inp.focus(); } catch (e2) { /* ignore */ } } }
+  }
+
+  function closeMolarMobile(restoreFocus) {
+    if (!molarUi.mobileOpen) return;
+    molarUi.mobileOpen = false;
+    document.body.classList.remove('molar-open');
+    syncMolarDialogAttrs(false);
+    if (restoreFocus !== false) {
+      const trigger = $('#molarTrigger');
+      if (trigger) { try { trigger.focus({ preventScroll: true }); } catch (err) { try { trigger.focus(); } catch (e2) { /* ignore */ } } }
+    }
+    molarUi.lastFocus = null;
+  }
+
+  function clearMolarInput() {
+    const inp = $('#molarInput');
+    if (!inp) return;
+    inp.value = '';
+    if (molarUi.debounce) { clearTimeout(molarUi.debounce); molarUi.debounce = null; }
+    hideMolarResult();
+    updateMolarClear();
+    try { inp.focus({ preventScroll: true }); } catch (err) { try { inp.focus(); } catch (e2) { /* ignore */ } }
+  }
+
+  function handleMolarSubmit(e) {
+    const form = e.target;
+    if (form && form.id === 'calcForm') {
+      e.preventDefault();
+      submitCalcAnswer();
+      return;
+    }
+    if (!form || form.id !== 'molarForm') return;
+    e.preventDefault();
+    if (molarUi.debounce) { clearTimeout(molarUi.debounce); molarUi.debounce = null; }
+    runMolarCalculation();
+  }
+
+  function handleMolarResize() {
+    if (molarUi.mobileOpen) {
+      if (isMobileMolar()) document.body.classList.add('molar-open');
+      else document.body.classList.remove('molar-open');
+      syncMolarDialogAttrs(true);
+    }
+    if (activeTab === 'reference') fitReferenceMath($('#app'));
+  }
+
+  // ======================================================================
+  // 12c. Периодическая таблица и таблица растворимости (общие окна)
+  // ======================================================================
+
+  const ATOMIC_TABLE = window.ATOMIC_WEIGHTS && window.ATOMIC_WEIGHTS.elements ? window.ATOMIC_WEIGHTS.elements : null;
+  const PERIODIC = window.PERIODIC_DATA && Array.isArray(window.PERIODIC_DATA.categories) && window.PERIODIC_DATA.elements ? window.PERIODIC_DATA : null;
+  const SOLUBILITY = window.SOLUBILITY_DATA && window.SOLUBILITY_DATA.cells ? window.SOLUBILITY_DATA : null;
+
+  const PERIODIC_LIST = (() => {
+    if (!PERIODIC || !ATOMIC_TABLE) return [];
+    return Object.keys(PERIODIC.elements).map(sym => {
+      const p = PERIODIC.elements[sym];
+      const w = ATOMIC_TABLE[sym];
+      if (!w) return null;
+      const cat = PERIODIC.categories.find(c => c.id === p.category) || { label: p.category, short: '' };
+      return Object.assign({}, p, {
+        symbol: sym, z: w.z, name: w.name, weight: w.weight,
+        standard: !!w.standard, note: w.note || '',
+        catLabel: cat.label, catShort: cat.short,
+      });
+    }).filter(Boolean).sort((a, b) => a.z - b.z);
+  })();
+  const PERIODIC_BY_Z = new Map(PERIODIC_LIST.map(e => [e.z, e]));
+
+  const SOL_VALUE_TEXT = {
+    'Р': 'растворимо',
+    'М': 'малорастворимо',
+    'Н': 'нерастворимо',
+    '—': 'не существует или разлагается в данных условиях',
+  };
+  const SOL_VALUE_CLASS = { 'Р': 'r', 'М': 'm', 'Н': 'n', '—': 'dash' };
+
+  function ruNumber(value) {
+    return String(value).replace('.', ',');
+  }
+
+  function periodicMassText(e) {
+    return e && e.weight != null ? ruNumber(e.weight) : '—';
+  }
+
+  function periodicMassFull(e) {
+    if (!e) return '';
+    return e.weight == null ? 'атомная масса не установлена' : ruNumber(e.weight) + ' а.е.м.';
+  }
+
+  function ptCellHtml(e) {
+    const mass = periodicMassText(e);
+    const massAria = e.weight == null ? 'стандартная атомная масса не установлена' : mass + ' а.е.м.';
+    const aria = e.name + ', ' + e.symbol + ': порядковый номер ' + e.z + ', атомная масса ' + massAria +
+      ', период ' + e.period + ', группа ' + e.group + ', категория: ' + e.catLabel;
+    return '<td class="pt-slot" data-z="' + e.z + '">' +
+      '<button type="button" class="pt-el" data-action="open-element" data-z="' + e.z + '" data-cat="' + e.category +
+      '" data-lrow="' + e.layoutRow + '" data-lcol="' + e.layoutCol + '" aria-label="' + escapeHtml(aria) + '">' +
+      '<span class="pt-top"><span class="pt-z">' + e.z + '</span><span class="pt-cat" aria-hidden="true">' + escapeHtml(e.catShort) + '</span></span>' +
+      '<span class="pt-sym">' + escapeHtml(e.symbol) + '</span>' +
+      '<span class="pt-nm">' + escapeHtml(e.name) + '</span>' +
+      '<span class="pt-mass">' + escapeHtml(mass) + '</span>' +
+      '</button></td>';
+  }
+
+  function periodicTableHtml() {
+    if (!PERIODIC || !PERIODIC_LIST.length) {
+      return '<div class="tbl-empty">Данные периодической таблицы не загружены. Проверьте periodic_data.js и atomic_weights.js.</div>';
+    }
+    const byPos = new Map(PERIODIC_LIST.map(e => [e.layoutRow + ':' + e.layoutCol, e]));
+    let head = '<tr><th class="pt-corner" scope="col"><span class="pt-corner-main">Группа</span><span class="pt-corner-sub" aria-hidden="true">→</span></th>';
+    for (let g = 1; g <= 18; g++) head += '<th class="pt-group" scope="col" aria-label="Группа ' + g + '">' + g + '</th>';
+    head += '</tr>';
+    let rows = '';
+    for (let p = 1; p <= 7; p++) {
+      rows += '<tr class="pt-row" data-period="' + p + '">';
+      rows += '<th class="pt-period" scope="row" aria-label="Период ' + p + '">' + p + '</th>';
+      for (let g = 1; g <= 18; g++) {
+        const e = byPos.get(p + ':' + g);
+        if (e) rows += ptCellHtml(e);
+        else if (g === 3 && (p === 6 || p === 7)) {
+          const label = p === 6 ? '57–71' : '89–103';
+          rows += '<td class="pt-slot pt-slot-placeholder" aria-hidden="true"><span class="pt-placeholder">' + label + '</span></td>';
+        } else rows += '<td class="pt-slot pt-slot-empty" aria-hidden="true"></td>';
+      }
+      rows += '</tr>';
+    }
+    const main = '<table class="pt-table" id="ptTable">' +
+      '<caption class="sr-only">Периодическая таблица химических элементов Д. И. Менделеева: 118 элементов, 7 периодов, 18 групп. Лантаноиды и актиноиды показаны отдельными рядами.</caption>' +
+      '<thead>' + head + '</thead><tbody>' + rows + '</tbody></table>';
+
+    function fBlock(rowId, captionText, ariaTitle, periodLabel) {
+      const layoutRow = rowId === 'lanthanides' ? 8 : 9;
+      let cells = '';
+      for (let g = 1; g <= 18; g++) {
+        const e = byPos.get(layoutRow + ':' + g);
+        cells += e ? ptCellHtml(e) : '<td class="pt-slot pt-slot-empty" aria-hidden="true"></td>';
+      }
+      return '<table class="pt-table pt-table-f" aria-label="' + escapeHtml(ariaTitle) + '">' +
+        '<caption class="pt-f-caption">' + escapeHtml(captionText) + '</caption>' +
+        '<tbody><tr><th class="pt-period pt-period-f" scope="row" aria-label="' + escapeHtml(ariaTitle) + ', период ' + (rowId === 'lanthanides' ? '6' : '7') + '">' + periodLabel + '</th>' +
+        cells + '</tr></tbody></table>';
+    }
+    return main +
+      fBlock('lanthanides', 'Лантаноиды · 57–71', 'Лантаноиды', '6*') +
+      fBlock('actinides', 'Актиноиды · 89–103', 'Актиноиды', '7**');
+  }
+
+  function ptLegendHtml() {
+    if (!PERIODIC) return '';
+    return '<ul class="pt-legend" aria-label="Категории элементов">' + PERIODIC.categories.map(c =>
+      '<li class="pt-legend-item"><span class="pt-swatch" data-cat="' + escapeHtml(c.id) + '" aria-hidden="true">' + escapeHtml(c.short) + '</span>' +
+      '<span class="pt-legend-name">' + escapeHtml(c.label) + '</span><span class="pt-legend-count">' + c.count + '</span></li>'
+    ).join('') + '</ul>';
+  }
+
+  function periodicSourceHtml() {
+    if (!PERIODIC) return '';
+    const s = PERIODIC.source;
+    return '<p><b>Атомные массы и названия:</b> <a href="' + escapeHtml(s.weights.url) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(s.weights.title) + '</a>. ' + escapeHtml(s.weights.note || '') + '</p>' +
+      '<p><b>Категории:</b> <a href="' + escapeHtml(s.categories.url) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(s.categories.title) + '</a>. ' + escapeHtml(s.categories.note || '') + '</p>' +
+      '<p>Сетка: 7 периодов и 18 групп; лантаноиды (57–71) и актиноиды (89–103) вынесены в отдельные ряды. Числа в клетках — стандартные атомные массы в а.е.м. (численно равны молярной массе в г/моль). Для 34 элементов стандартная атомная масса IUPAC не установлена — в клетке стоит «—», в карточке дано пояснение.</p>';
+  }
+
+  function periodicTableViewHtml() {
+    return '<div class="pt-info" id="ptInfo" aria-live="polite"><span class="pt-info-dot" aria-hidden="true">i</span>' +
+      '<span class="pt-info-text">Наведите курсор или сфокусируйте клетку — здесь появятся название, атомная масса и категория.</span></div>' +
+      '<div class="pt-scroll" id="ptScroll" tabindex="0" role="region" aria-label="Периодическая таблица, прокрутка вбок">' + periodicTableHtml() + '</div>' +
+      '<p class="tbl-scroll-hint">На телефоне таблица прокручивается вбок. Стрелки ← ↑ ↓ → перемещают фокус по клеткам, Enter открывает карточку.</p>' +
+      '<section class="pt-legend-wrap" aria-labelledby="ptLegendTitle"><h3 class="tbl-h3" id="ptLegendTitle">Категории элементов</h3>' + ptLegendHtml() + '</section>' +
+      '<footer class="tbl-source">' + periodicSourceHtml() + '</footer>';
+  }
+
+  function setPeriodicInfo(e) {
+    const box = $('#ptInfo');
+    if (!box) return;
+    const txt = box.querySelector('.pt-info-text');
+    if (!txt) return;
+    if (!e) {
+      txt.textContent = 'Наведите курсор или сфокусируйте клетку — здесь появятся название, атомная масса и категория.';
+      box.classList.remove('is-active');
+      return;
+    }
+    txt.textContent = e.z + ' · ' + e.symbol + ' · ' + e.name + ' · ' + periodicMassFull(e) + ' · ' + e.catLabel + ' · период ' + e.period + ', группа ' + e.group;
+    box.classList.add('is-active');
+  }
+
+  function periodicCardHtml(m) {
+    const e = PERIODIC_BY_Z.get(Number(m.z));
+    if (!e) return '<div class="tbl-empty">Элемент не найден.</div>';
+    const isF = e.row !== 'main';
+    const fNote = e.row === 'lanthanides' ? 'лантаноид, f-элемент' : 'актиноид, f-элемент';
+    const weightHtml = e.weight == null
+      ? '<b class="pt-card-dash">—</b> <span class="pt-fact-note">стандартная атомная масса IUPAC не установлена</span>'
+      : '<b>' + escapeHtml(ruNumber(e.weight)) + '</b> <span class="pt-unit">а.е.м.</span>';
+    const groupHtml = e.group + (isF ? ' <span class="pt-fact-note">(' + fNote + ')</span>' : '');
+    return '<article class="pt-card" aria-labelledby="ptCardTitle">' +
+      '<div class="pt-card-head">' +
+      '<div class="pt-card-symbol" data-cat="' + escapeHtml(e.category) + '" aria-hidden="true"><span class="pt-card-sym">' + escapeHtml(e.symbol) + '</span><span class="pt-card-z">' + e.z + '</span></div>' +
+      '<div class="pt-card-titles"><span class="tbl-eyebrow">Элемент ' + e.z + ' · ' + escapeHtml(e.catLabel) + '</span>' +
+      '<h3 class="pt-card-title" id="ptCardTitle">' + escapeHtml(e.name) + '</h3>' +
+      '<p class="pt-card-sub">' + escapeHtml(e.symbol) + ' · ' + escapeHtml(e.block) + '-блок' + (isF ? ' · ' + fNote : '') + '</p></div>' +
+      '</div>' +
+      '<dl class="pt-card-facts">' +
+      '<div><dt>Символ</dt><dd><b>' + escapeHtml(e.symbol) + '</b></dd></div>' +
+      '<div><dt>Порядковый номер</dt><dd><b>' + e.z + '</b></dd></div>' +
+      '<div><dt>Атомная масса</dt><dd>' + weightHtml + '</dd></div>' +
+      '<div><dt>Категория</dt><dd>' + escapeHtml(e.catLabel) + '</dd></div>' +
+      '<div><dt>Период</dt><dd>' + e.period + '</dd></div>' +
+      '<div><dt>Группа</dt><dd>' + groupHtml + '</dd></div>' +
+      '<div><dt>Блок</dt><dd>' + escapeHtml(e.block) + '-блок</dd></div>' +
+      '</dl>' +
+      (e.weight == null
+        ? '<p class="pt-card-alert">У этого элемента нет установленной стандартной атомной массы IUPAC (как правило, из-за отсутствия стабильных изотопов или недостатка данных). Поэтому в клетке и карточке стоит «—»; массовое число отдельного изотопа стандартную атомную массу не заменяет.</p>'
+        : '') +
+      '<div class="pt-card-actions"><button type="button" class="btn btn-ghost btn-sm tbl-back" data-action="periodic-back">← К таблице</button></div>' +
+      '<footer class="tbl-source"><p><b>Источники:</b> атомные массы и русские названия — IUPAC/CIAAW, Abridged Standard Atomic Weights 2024; категории — PubChem Periodic Table (NIH); сетка — 18-колоночная форма периодической таблицы.</p></footer>' +
+      '</article>';
+  }
+
+  function solCellHtml(cat, an, ci, ai) {
+    const x = SOLUBILITY.cells[cat.id + '|' + an.id];
+    if (!x) return '<td class="sol-cell sol-cell-empty" aria-hidden="true"></td>';
+    const cls = SOL_VALUE_CLASS[x.v] || 'dash';
+    const valText = SOL_VALUE_TEXT[x.v] || x.v;
+    const aria = x.n + ' (' + x.f + '): ' + x.v + ' — ' + valText + '. Катион — ' + cat.name + ', анион — ' + an.name + '.';
+    return '<td class="sol-cell sol-tone-' + cls + '" data-cation="' + cat.id + '" data-anion="' + an.id + '">' +
+      '<button type="button" class="sol-btn" data-action="sol-cell" data-cation="' + cat.id + '" data-anion="' + an.id + '" data-ci="' + ci + '" data-ai="' + ai + '" data-val="' + escapeHtml(x.v) + '" aria-label="' + escapeHtml(aria) + '" title="' + escapeHtml(x.n + ' · ' + x.f) + '">' +
+      '<span class="sol-mark" aria-hidden="true">' + escapeHtml(x.v) + '</span></button></td>';
+  }
+
+  function solubilityTableHtml() {
+    if (!SOLUBILITY) return '<div class="tbl-empty">Данные таблицы растворимости не загружены. Проверьте solubility_data.js.</div>';
+    const cats = SOLUBILITY.cations, anis = SOLUBILITY.anions;
+    let head = '<tr><th class="sol-corner" scope="col"><span class="sol-corner-an">Анионы ↓</span><span class="sol-corner-cat">Катионы →</span></th>';
+    cats.forEach(c => {
+      head += '<th class="sol-cation-head" scope="col" data-cation="' + c.id + '" aria-label="' + escapeHtml(c.name + ', катион') + '"><span class="sol-ion">' + c.html + '</span></th>';
+    });
+    head += '</tr>';
+    let body = '';
+    anis.forEach((a, ai) => {
+      body += '<tr class="sol-row" data-anion="' + a.id + '"><th class="sol-anion-head" scope="row" data-anion="' + a.id + '" aria-label="' + escapeHtml(a.name + ', анион') + '"><span class="sol-ion">' + a.html + '</span></th>';
+      cats.forEach((c, ci) => { body += solCellHtml(c, a, ci, ai); });
+      body += '</tr>';
+    });
+    return '<table class="sol-table" id="solTable">' +
+      '<caption class="sr-only">Растворимость кислот, оснований и средних солей в воде при 20–25 °C. Строки — анионы, столбцы — катионы. Столбец H⁺ отвечает кислотам, строка OH⁻ — основаниям, на их пересечении — вода.</caption>' +
+      '<thead>' + head + '</thead><tbody>' + body + '</tbody></table>';
+  }
+
+  function solLegendHtml() {
+    if (!SOLUBILITY) return '';
+    return '<ul class="sol-legend" id="solLegend" aria-label="Обозначения растворимости">' + SOLUBILITY.legend.map(item => {
+      const cls = SOL_VALUE_CLASS[item.symbol] || 'dash';
+      return '<li class="sol-legend-item"><span class="sol-chip sol-tone-' + cls + '" aria-hidden="true">' + escapeHtml(item.symbol) + '</span>' +
+        '<span class="sol-legend-text"><b>' + escapeHtml(item.symbol) + '</b> — ' + escapeHtml(item.label) +
+        (item.hint ? ' <span class="sol-legend-hint">(' + escapeHtml(item.hint) + ')</span>' : '') + '</span></li>';
+    }).join('') + '</ul>';
+  }
+
+  function solubilitySourceHtml() {
+    if (!SOLUBILITY) return '';
+    const s = SOLUBILITY.source;
+    return '<p><b>Источник:</b> ' + escapeHtml(s.title) + '. <a href="' + escapeHtml(s.pdfUrl) + '" target="_blank" rel="noopener noreferrer">Демоверсия ФИПИ (ZIP)</a> · <a href="' + escapeHtml(s.pageUrl) + '" target="_blank" rel="noopener noreferrer">раздел ФИПИ «Демоверсии, спецификации, кодификаторы»</a>.</p>' +
+      '<p><b>Условия:</b> ' + escapeHtml(SOLUBILITY.conditions) + '</p>' +
+      '<p><b>Шкала ФИПИ:</b> Р — более 1 г на 100 г H₂O; М — от 0,1 до 1 г на 100 г H₂O; Н — менее 0,01 г на 1000 г воды; «—» — в водной среде разлагается (в этой таблице также «не существует»). «?» в ФИПИ — нет достоверных сведений о существовании соединения.</p>' +
+      '<p>' + escapeHtml(s.note) + '</p>' +
+      '<p><b>Дополнительная сверка:</b> ' + s.crossCheck.map(escapeHtml).join(' ') + ' <a href="' + escapeHtml(s.crossCheckUrl) + '" target="_blank" rel="noopener noreferrer">Текст «Краткого химического справочника» (1978)</a>.</p>' +
+      '<p><b>Как читать:</b> строки — анионы, столбцы — катионы. Столбец H⁺ соответствует кислотам, строка OH⁻ — основаниям; в клетке H⁺/OH⁻ — вода (в таблице ФИПИ она оставлена пустой).</p>';
+  }
+
+  function solubilityTableViewHtml() {
+    return '<div class="sol-top">' +
+      '<p class="sol-lead">Растворимость средних солей, а также кислот (столбец H⁺) и оснований (строка OH⁻) в воде при 20–25 °C. Наведите курсор или сфокусируйте клетку — подсветятся её строка и столбец; клик или Enter открывает карточку.</p>' +
+      solLegendHtml() +
+      '</div>' +
+      '<div class="sol-scroll" id="solScroll" tabindex="0" role="region" aria-label="Таблица растворимости, прокрутка вбок">' + solubilityTableHtml() + '</div>' +
+      '<p class="tbl-scroll-hint">На телефоне таблица прокручивается вбок. Стрелки ← ↑ ↓ → перемещают фокус по клеткам, Enter открывает карточку.</p>' +
+      '<footer class="tbl-source">' + solubilitySourceHtml() + '</footer>';
+  }
+
+  function solubilityCardHtml(m) {
+    if (!SOLUBILITY) return '<div class="tbl-empty">Данные таблицы растворимости не загружены.</div>';
+    const cat = SOLUBILITY.cations.find(c => c.id === m.cation);
+    const an = SOLUBILITY.anions.find(a => a.id === m.anion);
+    const x = cat && an ? SOLUBILITY.cells[cat.id + '|' + an.id] : null;
+    if (!x) return '<div class="tbl-empty">Клетка не найдена.</div>';
+    const cls = SOL_VALUE_CLASS[x.v] || 'dash';
+    const valText = SOL_VALUE_TEXT[x.v] || x.v;
+    const officialHtml = x.off === '?'
+      ? '<div><dt>В таблице ФИПИ</dt><dd>«?» — нет достоверных сведений о существовании соединения; значение уточнено по химическим данным</dd></div>'
+      : (x.off === 'blank' ? '<div><dt>В таблице ФИПИ</dt><dd>клетка пустая: H⁺ + OH⁻ → H₂O (вода — не средняя соль)</dd></div>' : '');
+    return '<article class="sol-card" aria-labelledby="solCardTitle">' +
+      '<div class="sol-card-top">' +
+      '<div class="sol-card-titles"><span class="tbl-eyebrow">Карточка вещества</span>' +
+      '<h3 class="sol-card-formula" id="solCardTitle">' + molarFormulaHtml(x.f) + '</h3>' +
+      '<p class="sol-card-name">' + escapeHtml(x.n) + '</p></div>' +
+      '<div class="sol-card-value sol-tone-' + cls + '"><span class="sol-card-mark">' + escapeHtml(x.v) + '</span><span class="sol-card-meaning">' + escapeHtml(valText) + '</span></div>' +
+      '</div>' +
+      '<dl class="pt-card-facts sol-facts">' +
+      '<div><dt>Катион</dt><dd><span class="sol-ion">' + cat.html + '</span> ' + escapeHtml(cat.name) + '</dd></div>' +
+      '<div><dt>Анион</dt><dd><span class="sol-ion">' + an.html + '</span> ' + escapeHtml(an.name) + '</dd></div>' +
+      '<div><dt>Значение</dt><dd><b>' + escapeHtml(x.v) + '</b> — ' + escapeHtml(valText) + '</dd></div>' +
+      officialHtml +
+      '<div><dt>Условия</dt><dd>' + escapeHtml(SOLUBILITY.conditions) + '</dd></div>' +
+      '</dl>' +
+      '<div class="tbl-note"><div class="tbl-note-label">Примечание</div><p>' + escapeHtml(x.note) + '</p></div>' +
+      '<div class="pt-card-actions"><button type="button" class="btn btn-ghost btn-sm tbl-back" data-action="solubility-back">← К таблице</button></div>' +
+      '<footer class="tbl-source"><p><b>Источник:</b> ' + escapeHtml(SOLUBILITY.source.short) + ' (справочные материалы, с. 2). <a href="' + escapeHtml(SOLUBILITY.source.pageUrl) + '" target="_blank" rel="noopener noreferrer">ФИПИ</a> · <a href="' + escapeHtml(SOLUBILITY.source.pdfUrl) + '" target="_blank" rel="noopener noreferrer">демоверсия ФИПИ (ZIP)</a>.</p></footer>' +
+      '</article>';
+  }
+
+  function modalTablesHtml(m) {
+    const isP = m.type === 'periodic';
+    const view = m.view || 'table';
+    let body;
+    if (isP) {
+      if (!PERIODIC || !PERIODIC_LIST.length) body = '<div class="tbl-empty">Данные периодической таблицы не загружены. Проверьте periodic_data.js и atomic_weights.js.</div>';
+      else if (view === 'element') body = periodicCardHtml(m);
+      else body = periodicTableViewHtml();
+    } else {
+      if (!SOLUBILITY) body = '<div class="tbl-empty">Данные таблицы растворимости не загружены. Проверьте solubility_data.js.</div>';
+      else if (view === 'cell') body = solubilityCardHtml(m);
+      else body = solubilityTableViewHtml();
+    }
+    const eyebrow = isP ? 'Справочник · периодическая система' : 'Справочник · растворимость';
+    const title = isP ? 'Таблица Менделеева' : 'Растворимость';
+    const sub = isP
+      ? '118 элементов · 7 периодов · 18 групп · атомные массы IUPAC/CIAAW 2024'
+      : (SOLUBILITY ? '20–25 °C · вода · 16 катионов × 12 анионов · 192 клетки · источник: ФИПИ, ЕГЭ-2026' : 'Данные не загружены');
+    return '<div class="modal-backdrop" data-action="tables-backdrop"></div>' +
+      '<div class="tbl-dialog" role="dialog" aria-modal="true" aria-labelledby="tblModalTitle" tabindex="-1">' +
+      '<header class="tbl-head"><div class="tbl-head-main"><span class="tbl-eyebrow">' + eyebrow + '</span>' +
+      '<h2 class="tbl-title" id="tblModalTitle">' + title + '</h2><p class="tbl-sub">' + sub + '</p></div>' +
+      '<button type="button" class="modal-close" data-action="close-modal" aria-label="Закрыть окно">' + ICON.x + '</button></header>' +
+      '<div class="tbl-body" id="tblBody">' + body + '</div></div>';
+  }
+
+  function openPeriodicTable(opener) {
+    if (!PERIODIC || !PERIODIC_LIST.length) { showToast('Данные периодической таблицы не загружены', 'warn'); return; }
+    if (molarUi.mobileOpen) closeMolarMobile(false);
+    trackGoal('periodic_table_opened');
+    openModal({ type: 'periodic', view: 'table', z: null }, opener);
+  }
+
+  function openSolubilityTable(opener) {
+    if (!SOLUBILITY) { showToast('Данные таблицы растворимости не загружены', 'warn'); return; }
+    if (molarUi.mobileOpen) closeMolarMobile(false);
+    trackGoal('solubility_table_opened');
+    openModal({ type: 'solubility', view: 'table', cation: null, anion: null }, opener);
+  }
+
+  function focusButtonQuiet(btn) {
+    if (!btn) return;
+    try { btn.focus({ preventScroll: true }); } catch (err) { try { btn.focus(); } catch (e2) { /* ignore */ } }
+    if (btn.scrollIntoView) { try { btn.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (err) { /* ignore */ } }
+  }
+
+  function openPeriodicElement(z) {
+    const m = ui.modal;
+    if (!m || m.type !== 'periodic' || !PERIODIC_BY_Z.has(Number(z))) return;
+    trackGoal('element_details_opened', { atomic_number: Number(z) });
+    m.view = 'element';
+    m.z = Number(z);
+    syncModal();
+    focusModal();
+  }
+
+  function closePeriodicCard() {
+    const m = ui.modal;
+    if (!m || m.type !== 'periodic' || m.view !== 'element') return;
+    const z = m.z;
+    m.view = 'table';
+    m.z = null;
+    syncModal();
+    const btn = $('#modalRoot .pt-el[data-z="' + z + '"]');
+    if (btn) focusButtonQuiet(btn); else focusModal();
+  }
+
+  function openSolCell(cation, anion) {
+    const m = ui.modal;
+    if (!m || m.type !== 'solubility' || !SOLUBILITY || !SOLUBILITY.cells[cation + '|' + anion]) return;
+    trackGoal('solubility_cell_opened', { cation: String(cation), anion: String(anion) });
+    m.view = 'cell';
+    m.cation = cation;
+    m.anion = anion;
+    syncModal();
+    focusModal();
+  }
+
+  function closeSolCell() {
+    const m = ui.modal;
+    if (!m || m.type !== 'solubility' || m.view !== 'cell') return;
+    const cation = m.cation, anion = m.anion;
+    m.view = 'table';
+    m.cation = null;
+    m.anion = null;
+    syncModal();
+    const btn = $('#modalRoot .sol-btn[data-cation="' + cation + '"][data-anion="' + anion + '"]');
+    if (btn) focusButtonQuiet(btn); else focusModal();
+  }
+
+  function highlightSolubility(cation, anion) {
+    const table = $('#solTable');
+    if (!table) return;
+    table.querySelectorAll('.is-sol-hi').forEach(el => el.classList.remove('is-sol-hi'));
+    if (!cation && !anion) return;
+    if (cation) {
+      table.querySelectorAll('td.sol-cell[data-cation="' + cation + '"], th.sol-cation-head[data-cation="' + cation + '"]').forEach(el => el.classList.add('is-sol-hi'));
+    }
+    if (anion) {
+      table.querySelectorAll('td.sol-cell[data-anion="' + anion + '"], th.sol-anion-head[data-anion="' + anion + '"]').forEach(el => el.classList.add('is-sol-hi'));
+    }
+  }
+
+  function bindSolubilityTable() {
+    const table = $('#solTable');
+    if (!table) return;
+    const onCell = e => {
+      const btn = e.target && e.target.closest ? e.target.closest('.sol-btn') : null;
+      if (!btn) return;
+      highlightSolubility(btn.dataset.cation || '', btn.dataset.anion || '');
+    };
+    table.addEventListener('mouseover', onCell);
+    table.addEventListener('focusin', onCell);
+    table.addEventListener('mouseleave', () => {
+      const a = document.activeElement;
+      if (a && a.closest && a.closest('#solTable') && a.classList.contains('sol-btn')) return;
+      highlightSolubility('', '');
+    });
+    table.addEventListener('focusout', () => {
+      setTimeout(() => {
+        const a = document.activeElement;
+        if (!a || !a.closest || !a.closest('#solTable')) highlightSolubility('', '');
+      }, 0);
+    });
+  }
+
+  function movePeriodicFocus(btn, key) {
+    const cur = PERIODIC_BY_Z.get(Number(btn.dataset.z));
+    if (!cur) return;
+    let best = null, bestScore = Infinity;
+    for (const e of PERIODIC_LIST) {
+      const dr = e.layoutRow - cur.layoutRow, dc = e.layoutCol - cur.layoutCol;
+      let ok = false, score = 0;
+      if (key === 'ArrowLeft') { ok = dr === 0 && dc < 0; score = -dc; }
+      else if (key === 'ArrowRight') { ok = dr === 0 && dc > 0; score = dc; }
+      else if (key === 'ArrowUp') { ok = dr < 0; score = (-dr) * 1000 + Math.abs(dc); }
+      else if (key === 'ArrowDown') { ok = dr > 0; score = dr * 1000 + Math.abs(dc); }
+      if (ok && score < bestScore) { bestScore = score; best = e; }
+    }
+    if (!best) return;
+    focusButtonQuiet($('#modalRoot .pt-el[data-z="' + best.z + '"]'));
+  }
+
+  function moveSolFocus(btn, key) {
+    if (!SOLUBILITY) return;
+    let ci = Number(btn.dataset.ci), ai = Number(btn.dataset.ai);
+    if (!Number.isFinite(ci) || !Number.isFinite(ai)) return;
+    const nc = SOLUBILITY.cations.length, na = SOLUBILITY.anions.length;
+    if (key === 'ArrowLeft') ci = Math.max(0, ci - 1);
+    else if (key === 'ArrowRight') ci = Math.min(nc - 1, ci + 1);
+    else if (key === 'ArrowUp') ai = Math.max(0, ai - 1);
+    else if (key === 'ArrowDown') ai = Math.min(na - 1, ai + 1);
+    const next = $('#modalRoot .sol-btn[data-ci="' + ci + '"][data-ai="' + ai + '"]');
+    if (!next || next === btn) return;
+    focusButtonQuiet(next);
+  }
+
+  function handleTableModalKeydown(e) {
+    if (!ui.modal) return;
+    const key = e.key;
+    const t = e.target;
+    if (!t || !t.closest) return;
+    // Кнопки-клетки открывают карточку и по Enter (в том числе в средах,
+    // где синтетический Enter не порождает нативный click кнопки).
+    if (key === 'Enter' && !e.repeat && !e.isComposing) {
+      const cellBtn = t.closest('.pt-el, .sol-btn');
+      if (cellBtn) { e.preventDefault(); cellBtn.click(); return; }
+    }
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (key !== 'ArrowLeft' && key !== 'ArrowRight' && key !== 'ArrowUp' && key !== 'ArrowDown') return;
+    const ptBtn = t.closest('.pt-el');
+    if (ptBtn) { e.preventDefault(); movePeriodicFocus(ptBtn, key); return; }
+    const solBtn = t.closest('.sol-btn');
+    if (solBtn) { e.preventDefault(); moveSolFocus(solBtn, key); }
+  }
+
+  function handleTableHoverFocus(e) {
+    const t = e.target;
+    if (!t || !t.closest) return;
+    const ptBtn = t.closest('#modalRoot .pt-el');
+    if (!ptBtn) return;
+    setPeriodicInfo(PERIODIC_BY_Z.get(Number(ptBtn.dataset.z)));
+  }
+
+  function modalFocusables() {
+    const root = $('#modalRoot');
+    if (!root) return [];
+    const nodes = root.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])');
+    return Array.prototype.slice.call(nodes).filter(el => {
+      if (el.hidden || el.getAttribute('aria-hidden') === 'true') return false;
+      return !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+    });
+  }
+
+  function trapModalFocus(e) {
+    const root = $('#modalRoot');
+    if (!root) return;
+    const list = modalFocusables();
+    if (!list.length) { e.preventDefault(); return; }
+    const first = list[0], last = list[list.length - 1];
+    const active = document.activeElement;
+    const idx = list.indexOf(active);
+    if (e.shiftKey) {
+      if (active === first || idx === -1) { e.preventDefault(); try { last.focus(); } catch (err) { /* ignore */ } }
+    } else if (active === last || idx === -1) {
+      e.preventDefault();
+      try { first.focus(); } catch (err) { /* ignore */ }
+    }
+  }
+
+  // ======================================================================
   // 13. Модальные окна
   // ======================================================================
 
@@ -4410,7 +6455,7 @@
         <h3 class="modal-title" id="modalTitle">Экспорт кода прогресса</h3>
         <button type="button" class="modal-close" data-action="close-modal" aria-label="Закрыть">${ICON.x}</button>
       </div>
-      <p class="modal-note" style="margin-top:0">Скопируй код и вставь его в поле «Импорт кода» на другом устройстве. В коде — весь прогресс: XP, темы, карточки, квизы, серии, тренажёры и результат диагностики. Это Base64 JSON без личных данных.</p>
+      <p class="modal-note" style="margin-top:0">Скопируй код и вставь его в поле «Импорт кода» на другом устройстве. В коде — весь прогресс: XP, темы, карточки, квизы, серии, тренажёры (включая расчётные задачи) и результат диагностики. Это Base64 JSON без личных данных.</p>
       <textarea class="modal-textarea" id="exportTextarea" readonly rows="5" aria-label="Код прогресса">${escapeHtml(m.code || '')}</textarea>
       <div class="modal-actions">
         <button type="button" class="btn btn-primary" data-action="copy-export" id="copyExportBtn">${ICON.copy}<span>Скопировать код</span></button>
@@ -4455,9 +6500,10 @@
       {
         title: 'Навигация',
         rows: [
-          ['<kbd class="kbd">Alt</kbd><kbd class="kbd">1…6</kbd>', 'Переключение вкладок'],
+          ['<kbd class="kbd">Alt</kbd><kbd class="kbd">1…7</kbd>', 'Переключение вкладок'],
           ['<kbd class="kbd">?</kbd>', 'Эта справка'],
-          ['<kbd class="kbd">/</kbd> <kbd class="kbd">Ctrl/Cmd</kbd><kbd class="kbd">K</kbd>', 'Поиск по конспектам'],
+          ['<kbd class="kbd">/</kbd> <kbd class="kbd">Ctrl/Cmd</kbd><kbd class="kbd">K</kbd>', 'Глобальный поиск по формулам, справочнику, конспектам и карточкам'],
+          ['<kbd class="kbd">↑</kbd> <kbd class="kbd">↓</kbd> <kbd class="kbd">Enter</kbd>', 'Выбрать результат поиска · открыть запись'],
           ['<kbd class="kbd">Esc</kbd>', 'Закрыть окно или очистить поиск'],
         ],
       },
@@ -4476,7 +6522,8 @@
         rows: [
           ['<kbd class="kbd">1</kbd>–<kbd class="kbd">4</kbd>', 'Ответ: квиз 1–4, «Найди ошибку» 1–3, блиц 1 — Верно, 2 — Неверно'],
           ['<kbd class="kbd">Enter</kbd> <kbd class="kbd">Space</kbd>', 'Следующий вопрос'],
-          ['<kbd class="kbd">Esc</kbd>', 'Выйти из квиза или раунда, к тренажёрам из пар'],
+          ['<kbd class="kbd">Enter</kbd> в поле ответа', 'Проверить ответ в расчётной задаче'],
+          ['<kbd class="kbd">Esc</kbd>', 'Выйти из квиза, раунда или расчётной задачи, к тренажёрам из пар'],
         ],
       },
       {
@@ -4505,14 +6552,36 @@
     </div>`;
   }
 
+  function modalPrivacyHtml() {
+    return `<div class="modal-backdrop" data-action="close-modal"></div>
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-head">
+        <h3 class="modal-title" id="modalTitle">Прогресс и статистика</h3>
+        <button type="button" class="modal-close" data-action="close-modal" aria-label="Закрыть">${ICON.x}</button>
+      </div>
+      <div class="privacy-body">
+        <p>Прогресс (XP, прочитанные темы, результаты квизов и тренажёров, коды прогресса) хранится только в <code>localStorage</code> этого браузера и никуда не отправляется. Перенести его на другое устройство можно вручную — кодом из вкладки «Прогресс».</p>
+        <p>Если в <code>dist/config.js</code> задан числовой ID Яндекс Метрики (<code>window.CHEM_CONFIG.yandexMetrikaId</code>), подключается один счётчик для статистики посещений и перечисленных в README действий. В Метрику уходят только имя JavaScript-цели и обезличенные параметры: id темы или шпаргалки, атомный номер, id катиона и аниона, длина запроса и число результатов, тип и id открытого результата поиска.</p>
+        <p><b>Формулы, ответы, текст поисковых запросов, коды прогресса, содержимое localStorage и личные данные в статистику не передаются.</b> При пустом или некорректном ID скрипт Метрики не загружается; переключение вкладок не создаёт лишних pageview.</p>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary" data-action="close-modal">Понятно</button>
+      </div>
+    </div>`;
+  }
+
   function syncModal() {
     const root = $('#modalRoot');
     if (!root) return;
     const m = ui.modal;
     document.body.classList.toggle('modal-open', !!m);
+    const isTables = !!(m && (m.type === 'periodic' || m.type === 'solubility'));
+    const isSearch = !!(m && m.type === 'search');
+    root.classList.toggle('is-tables', isTables);
+    root.classList.toggle('is-search', isSearch);
     if (!m) {
       root.hidden = true;
-      root.classList.remove('is-full');
+      root.classList.remove('is-full', 'is-search');
       root.innerHTML = '';
       return;
     }
@@ -4521,6 +6590,9 @@
     else if (m.type === 'export') html = modalExportHtml(m);
     else if (m.type === 'import') html = modalImportHtml(m);
     else if (m.type === 'keys') html = modalKeysHtml(m);
+    else if (m.type === 'privacy') html = modalPrivacyHtml(m);
+    else if (m.type === 'search') html = searchModalHtml(m);
+    else if (m.type === 'periodic' || m.type === 'solubility') html = modalTablesHtml(m);
     root.hidden = false;
     root.classList.toggle('is-full', m.type === 'image');
     root.innerHTML = html;
@@ -4535,22 +6607,28 @@
         });
       }
     }
+    if (m.type === 'solubility' && m.view !== 'cell') bindSolubilityTable();
+    if (m.type === 'search') updateSearchActive();
   }
 
   function focusModal() {
     const m = ui.modal;
     if (!m) return;
     let target = null;
-    if (m.type === 'import' && m.pending) target = $('#modalRoot .modal-actions .btn-primary');
+    if (m.type === 'periodic' || m.type === 'solubility') {
+      const cardOpen = (m.type === 'periodic' && m.view === 'element') || (m.type === 'solubility' && m.view === 'cell');
+      target = cardOpen ? $('#modalRoot .tbl-back') : $('#modalRoot .modal-close');
+    } else if (m.type === 'import' && m.pending) target = $('#modalRoot .modal-actions .btn-primary');
     else if (m.type === 'import') target = $('#importTextarea');
+    else if (m.type === 'search') target = $('#globalSearchInput');
     if (!target) target = $('#modalRoot .modal-close');
     if (target) {
       try { target.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
     }
   }
 
-  function openModal(spec) {
-    lastFocusEl = document.activeElement;
+  function openModal(spec, opener) {
+    lastFocusEl = opener && opener.nodeType === 1 && typeof opener.focus === 'function' ? opener : document.activeElement;
     ui.modal = spec;
     syncModal();
     focusModal();
@@ -4558,6 +6636,10 @@
 
   function closeModal() {
     if (!ui.modal) return;
+    if (ui.modal.type === 'search' && searchUi.timer) {
+      clearTimeout(searchUi.timer);
+      searchUi.timer = null;
+    }
     ui.modal = null;
     syncModal();
     if (lastFocusEl && document.contains(lastFocusEl) && typeof lastFocusEl.focus === 'function') {
@@ -4611,7 +6693,7 @@
     if (!appEl) return;
     const scrollY = window.scrollY || 0;
     let html;
-    const noData = !TICKETS.length && !SUMMARIES.length && !QUIZZES.length && !DRILL_SPOT.length && !DRILL_BLITZ.length && !DRILL_MATCH.length;
+    const noData = !TICKETS.length && !SUMMARIES.length && !QUIZZES.length && !DRILL_SPOT.length && !DRILL_BLITZ.length && !DRILL_MATCH.length && !CHEAT_SHEETS.length && !FORMULAS.length && !REACTIONS.length && !TERMS.length;
     if (noData) {
       html = `<div class="page"><div class="empty-state">${ICON.alert}<div class="empty-title">Данные не загружены</div><p class="hint">Проверь, что файлы data.js и study_pack.js лежат рядом с index.html и подключены раньше app.js.</p></div></div>`;
     } else if (activeTab === 'cards') {
@@ -4624,11 +6706,14 @@
       html = renderRoute();
     } else if (activeTab === 'progress') {
       html = renderProgress();
+    } else if (activeTab === 'reference') {
+      html = renderReference();
     } else {
       html = renderSummaries();
     }
     appEl.innerHTML = html + SITE_FOOTER_HTML;
     renderMath(appEl);
+    renderReferenceMath(appEl);
     const timerActive = activeTab === 'cards' && ui.cards.view === 'ticket-study' && ui.cards.ticketRun && !ui.cards.ticketRun.finished && !!$('#ticketTimer');
     if (timerActive) {
       if (!ticketTimerId) startTicketTimer();
@@ -4649,6 +6734,7 @@
       window.scrollTo(0, 0);
     }
     updateToTop();
+    if (activeTab === 'reference' && ui.reference.section === 'cheatsheets') trackVisibleCheatsheets();
   }
 
   function activateTab(tab) {
@@ -4706,6 +6792,110 @@
     const topic = el.dataset.topic || '';
 
     switch (action) {
+      // ----- Глобальный поиск -----
+      case 'global-search-open': {
+        let prefill = '';
+        if (el.dataset.prefill === '1') {
+          if (activeTab === 'summaries') prefill = ui.summaries.query || '';
+          else if (activeTab === 'cards') prefill = ui.cards.query || '';
+        }
+        openGlobalSearch(prefill, el);
+        break;
+      }
+      case 'gs-clear':
+        clearGlobalSearch();
+        break;
+      case 'gs-example': {
+        const q = el.dataset.query || '';
+        searchUi.query = q;
+        searchUi.lastTracked = '';
+        const inp = $('#globalSearchInput');
+        if (inp) { inp.value = q; try { inp.focus(); } catch (err) { /* ignore */ } }
+        runGlobalSearch();
+        break;
+      }
+      case 'gs-open':
+        openSearchResultByIndex(el.dataset.gsIndex);
+        break;
+      case 'open-privacy':
+        openModal({ type: 'privacy' }, el);
+        break;
+
+      // ----- Калькулятор молярной массы -----
+      case 'molar-open':
+        if (molarUi.mobileOpen && !isMobileMolar()) closeMolarMobile();
+        else openMolarMobile();
+        break;
+      case 'molar-close':
+        closeMolarMobile();
+        break;
+      case 'molar-clear':
+        clearMolarInput();
+        break;
+
+      // ----- Периодическая таблица и растворимость -----
+      case 'open-periodic':
+        openPeriodicTable(el);
+        break;
+      case 'open-solubility':
+        openSolubilityTable(el);
+        break;
+      case 'open-element':
+        openPeriodicElement(el.dataset.z);
+        break;
+      case 'sol-cell':
+        openSolCell(el.dataset.cation || '', el.dataset.anion || '');
+        break;
+      case 'periodic-back':
+        closePeriodicCard();
+        break;
+      case 'solubility-back':
+        closeSolCell();
+        break;
+      case 'tables-backdrop': {
+        const m = ui.modal;
+        if (m && m.type === 'periodic' && m.view === 'element') closePeriodicCard();
+        else if (m && m.type === 'solubility' && m.view === 'cell') closeSolCell();
+        else closeModal();
+        break;
+      }
+
+      // ----- Справочник -----
+      case 'ref-section': {
+        const section = el.dataset.section || '';
+        if (!REF_SECTIONS.some(s => s.id === section)) return;
+        ui.reference.section = section;
+        render();
+        focusAfterRender('.ref-tab[data-section="' + section + '"]');
+        break;
+      }
+      case 'ref-toggle-explain':
+        ui.reference.hideExplanations = !ui.reference.hideExplanations;
+        render({ keepScroll: true });
+        focusAfterRender('#refToggleExplain');
+        break;
+      case 'ref-print':
+        printReference();
+        break;
+      case 'ref-goto-formula': {
+        const f = FORMULA_BY_ID.get(String(el.dataset.id || ''));
+        if (!f) return;
+        ui.reference.section = 'formulas';
+        ui.reference.topic = f.topic;
+        ui.reference.hideExplanations = false;
+        render();
+        scrollToReferenceAnchor('ref-formula-' + f.id);
+        break;
+      }
+      case 'ref-goto-reaction': {
+        const r = REACTION_BY_ID.get(String(el.dataset.id || ''));
+        if (!r) return;
+        ui.reference.section = 'reactions';
+        render();
+        scrollToReferenceAnchor('ref-reaction-' + r.id);
+        break;
+      }
+
       // ----- Маршрут и диагностика -----
       case 'diag-start':
         startDiagnostic();
@@ -4966,6 +7156,18 @@
       case 'match-next':
         matchNextBatch();
         break;
+      case 'calc-home':
+        calcHome();
+        break;
+      case 'calc-hint':
+        toggleCalcHint();
+        break;
+      case 'calc-solution':
+        revealCalcSolution();
+        break;
+      case 'calc-next':
+        nextCalcTask();
+        break;
 
       // ----- Прогресс и перенос -----
       case 'export-code':
@@ -5029,12 +7231,30 @@
 
   function handleInput(e) {
     const t = e.target;
-    if (t && t.id === 'cardsSearch') {
+    if (t && t.id === 'globalSearchInput') {
+      searchUi.query = t.value || '';
+      const clearBtn = $('#gsClear');
+      if (clearBtn) clearBtn.hidden = !searchUi.query;
+      if (searchUi.timer) { clearTimeout(searchUi.timer); searchUi.timer = null; }
+      if (String(searchUi.query).trim().length < 2) runGlobalSearch();
+      else scheduleGlobalSearch();
+    } else if (t && t.id === 'cardsSearch') {
       ui.cards.query = t.value || '';
       updateCardsResults();
     } else if (t && t.id === 'sumSearch') {
       ui.summaries.query = t.value || '';
       updateSummarySearch();
+    } else if (t && t.id === 'molarInput') {
+      updateMolarClear();
+      if (!String(t.value || '').trim()) {
+        if (molarUi.debounce) { clearTimeout(molarUi.debounce); molarUi.debounce = null; }
+        hideMolarResult();
+      } else {
+        scheduleMolarLive();
+      }
+    } else if (t && t.id === 'calcAnswer') {
+      const p = activeCalcProblems();
+      if (p) p.input = t.value || '';
     }
   }
 
@@ -5052,6 +7272,25 @@
       if (next) next.disabled = false;
       return;
     }
+    if (t.id === 'calcTopic' || t.id === 'calcLevel') {
+      const p = activeCalcProblems();
+      if (!p) return;
+      if (t.id === 'calcTopic') {
+        const v = String(t.value || '');
+        if (!CALC_TOPIC_BY_ID.has(v) || v === p.topicId) return;
+        p.topicId = v;
+      } else {
+        const v = String(t.value || '');
+        if (!CALC_LEVEL_BY_ID.has(v) || v === p.levelId) return;
+        p.levelId = v;
+      }
+      p.taskNo = 1;
+      resetCalcTask(p);
+      setCalcProblemsUrl();
+      render();
+      focusAfterRender(t.id === 'calcTopic' ? '#calcTopic' : '#calcLevel');
+      return;
+    }
     if (t.id === 'cardsTopic') {
       ui.cards.topic = t.value || 'all';
       if (ui.cards.ticket !== 'all') {
@@ -5064,6 +7303,10 @@
       ui.cards.ticket = t.value || 'all';
       updateCardsResults();
       syncTicketEntry();
+    } else if (t.id === 'refTopic') {
+      ui.reference.topic = t.value || 'all';
+      render({ keepScroll: true });
+      focusAfterRender('#refTopic');
     }
   }
 
@@ -5119,33 +7362,112 @@
     const mod = e.ctrlKey || e.metaKey;
 
     if (ui.modal) {
+      const modalType = ui.modal.type;
+      if (modalType === 'search') {
+        if (key === 'Escape' || key === 'Esc') {
+          e.preventDefault();
+          closeModal();
+          return;
+        }
+        if (key === 'Tab') {
+          trapModalFocus(e);
+          return;
+        }
+        const isSearchInput = !!(target && target.id === 'globalSearchInput');
+        const row = target && target.closest ? target.closest('.gs-row') : null;
+        if (key === 'ArrowDown' || key === 'ArrowUp') {
+          const delta = key === 'ArrowDown' ? 1 : -1;
+          if (isSearchInput) {
+            e.preventDefault();
+            moveSearchActive(delta);
+            return;
+          }
+          if (row) {
+            e.preventDefault();
+            const cur = Number(row.dataset.gsIndex);
+            if (Number.isFinite(cur)) searchUi.activeIndex = cur;
+            moveSearchActive(delta);
+            const nextRow = searchUi.activeIndex >= 0 ? document.getElementById('gs-opt-' + searchUi.activeIndex) : null;
+            if (nextRow) { try { nextRow.focus({ preventScroll: true }); } catch (err) { try { nextRow.focus(); } catch (e2) { /* ignore */ } } }
+            return;
+          }
+        }
+        if ((key === 'Enter' || code === 'Enter' || code === 'NumpadEnter') && isSearchInput) {
+          if (e.isComposing) return;
+          e.preventDefault();
+          if (searchUi.timer) {
+            clearTimeout(searchUi.timer);
+            searchUi.timer = null;
+            if (String(searchUi.query || '').trim().length >= 2) runGlobalSearch();
+          }
+          if (searchUi.flat.length) openSearchResultByIndex(searchUi.activeIndex >= 0 ? searchUi.activeIndex : 0);
+          return;
+        }
+        return;
+      }
       if (key === 'Escape' || key === 'Esc') {
         e.preventDefault();
-        closeModal();
+        const m = ui.modal;
+        if (m.type === 'periodic' && m.view === 'element') closePeriodicCard();
+        else if (m.type === 'solubility' && m.view === 'cell') closeSolCell();
+        else closeModal();
+      } else if (key === 'Tab') {
+        trapModalFocus(e);
+      }
+      return;
+    }
+    if (mod && !e.altKey && !e.shiftKey && (code === 'KeyK' || key.toLowerCase() === 'k')) {
+      e.preventDefault();
+      openGlobalSearch('', document.getElementById('globalSearchBtn'));
+      return;
+    }
+    if (molarUi.mobileOpen) {
+      if (key === 'Escape' || key === 'Esc') {
+        e.preventDefault();
+        closeMolarMobile();
+      } else if ((key === 'Enter' || code === 'Enter' || code === 'NumpadEnter') && target && target.id === 'molarInput') {
+        if (!e.isComposing) {
+          e.preventDefault();
+          if (molarUi.debounce) { clearTimeout(molarUi.debounce); molarUi.debounce = null; }
+          runMolarCalculation();
+        }
       }
       return;
     }
     if (e.repeat) return;
 
     if (isTypingTarget(target)) {
-      if ((key === 'Escape' || key === 'Esc') && target && target.id === 'sumSearch') {
+      if ((key === 'Enter' || code === 'Enter' || code === 'NumpadEnter') && target && target.id === 'molarInput') {
+        if (e.isComposing) return;
+        e.preventDefault();
+        if (molarUi.debounce) { clearTimeout(molarUi.debounce); molarUi.debounce = null; }
+        runMolarCalculation();
+      } else if ((key === 'Escape' || key === 'Esc') && target && target.id === 'sumSearch') {
         if (clearSummarySearch()) e.preventDefault();
+      } else if ((key === 'Escape' || key === 'Esc') && target && target.closest && target.closest('#molarBar')) {
+        e.preventDefault();
+        if (molarUi.mobileOpen) closeMolarMobile();
+        else if (molarUi.resultVisible) hideMolarResult();
+      } else if ((key === 'Escape' || key === 'Esc') && target && target.id === 'calcAnswer') {
+        e.preventDefault();
+        calcHome();
       }
       return;
     }
 
-    if (mod && !e.altKey && !e.shiftKey && (code === 'KeyK' || key.toLowerCase() === 'k')) {
+    if ((key === 'Escape' || key === 'Esc') && target && target.closest && target.closest('#molarBar')) {
       e.preventDefault();
-      focusSummarySearch();
+      if (molarUi.mobileOpen) closeMolarMobile();
+      else if (molarUi.resultVisible) hideMolarResult();
       return;
     }
 
     if (e.altKey && !e.ctrlKey && !e.metaKey) {
       if (!e.shiftKey) {
         let n = 0;
-        if (/^Digit[1-6]$/.test(code)) n = Number(code.slice(5));
-        else if (/^Numpad[1-6]$/.test(code)) n = Number(code.slice(6));
-        else if (/^[1-6]$/.test(key)) n = Number(key);
+        if (/^Digit[1-7]$/.test(code)) n = Number(code.slice(5));
+        else if (/^Numpad[1-7]$/.test(code)) n = Number(code.slice(6));
+        else if (/^[1-7]$/.test(key)) n = Number(key);
         if (n >= 1 && n <= TABS.length) {
           e.preventDefault();
           const tab = TABS[n - 1];
@@ -5164,7 +7486,7 @@
     }
     if (key === '/' || code === 'Slash') {
       e.preventDefault();
-      focusSummarySearch();
+      openGlobalSearch('', document.getElementById('globalSearchBtn'));
       return;
     }
 
@@ -5255,6 +7577,14 @@
         if (isInteractiveTarget(document.activeElement)) return;
         e.preventDefault();
         nextQuizQuestion();
+      }
+      return;
+    }
+
+    if (activeTab === 'drills' && ui.drills.view === 'problems') {
+      if (key === 'Escape' || key === 'Esc') {
+        e.preventDefault();
+        calcHome();
       }
       return;
     }
@@ -5385,13 +7715,139 @@
     toTopBtn.tabIndex = visible ? 0 : -1;
   }
 
-  function handleHashChange() {
+  // Единый разбор адреса: обычные вкладки (#quizzes, #progress…) и прямая
+  // ссылка на расчётные задачи (#drills/problems, алиас #problems).
+  function applyRouteFromHash(forceRender) {
     if (ui.modal) closeModal();
-    const tab = tabFromHash();
-    if (tab === activeTab) return;
-    activeTab = tab;
+    if (molarUi.mobileOpen) closeMolarMobile(false);
+    const r = routeInfo();
+
+    if (r.tab === 'drills' && r.problems) {
+      if (!CALC || !CALC_TOPICS.length) {
+        activeTab = 'drills';
+        updateNav();
+        clearCalcProblems();
+        render();
+        return;
+      }
+      const cur = (ui.drills.mode === 'problems' && ui.drills.problems) ? ui.drills.problems : null;
+      const tabChanged = activeTab !== 'drills';
+      activeTab = 'drills';
+      updateNav();
+      if (!cur) {
+        startCalcProblems(r.topic, r.level);
+        setCalcProblemsUrl();
+        render();
+        return;
+      }
+      const tid = CALC_TOPIC_BY_ID.has(r.topic) ? r.topic : cur.topicId;
+      const lid = CALC_LEVEL_BY_ID.has(r.level) ? r.level : cur.levelId;
+      let changed = false;
+      if (tid !== cur.topicId || lid !== cur.levelId) {
+        cur.topicId = tid;
+        cur.levelId = lid;
+        cur.taskNo = 1;
+        resetCalcTask(cur);
+        changed = true;
+      }
+      setCalcProblemsUrl();
+      if (tabChanged || changed) render();
+      return;
+    }
+
+    if (r.tab === 'drills') {
+      const wasActive = activeTab === 'drills';
+      const wasProblems = ui.drills.mode === 'problems' || ui.drills.view === 'problems' || !!ui.drills.problems;
+      activeTab = 'drills';
+      updateNav();
+      if (wasProblems) {
+        clearCalcProblems();
+        render();
+        return;
+      }
+      if (!wasActive) render();
+      return;
+    }
+
+    // Постоянные ссылки на конкретные записи: справочник (#reference?section=…&item=…),
+    // конспект темы (#summaries?topic=…&q=…) и карточка (#cards?card=…&reveal=1&q=…).
+    if (r.tab === 'reference' && (r.item || r.section)) {
+      const wasActive = activeTab === 'reference';
+      activeTab = 'reference';
+      updateNav();
+      let changed = !!forceRender || !wasActive;
+      const target = r.item ? findReferenceTarget(r.item) : null;
+      if (target) {
+        if (ui.reference.section !== target.section) { ui.reference.section = target.section; changed = true; }
+        if (ui.reference.topic !== 'all') { ui.reference.topic = 'all'; changed = true; }
+        if (ui.reference.hideExplanations) { ui.reference.hideExplanations = false; changed = true; }
+      }
+      if (r.section && REF_SECTIONS.some(s => s.id === r.section) && ui.reference.section !== r.section) {
+        ui.reference.section = r.section;
+        ui.reference.topic = 'all';
+        changed = true;
+      }
+      if (changed) render();
+      if (target) {
+        scrollToReferenceAnchor(target.anchor);
+        if (target.type === 'cheatsheet') trackCheatOpen(target.id);
+      }
+      return;
+    }
+
+    if (r.tab === 'summaries' && r.topic) {
+      const topic = r.topic;
+      const t = topicMap.get(topic);
+      if (t) {
+        activeTab = 'summaries';
+        updateNav();
+        ui.summaries.view = 'detail';
+        ui.summaries.topic = topic;
+        ui.summaries.simple = false;
+        ui.summaries.hitQuery = r.q || '';
+        render();
+        highlightSummaryRoute(r);
+        return;
+      }
+    }
+
+    if (r.tab === 'cards' && r.card) {
+      const file = r.card;
+      if (TICKET_BY_FILE.has(file)) {
+        activeTab = 'cards';
+        updateNav();
+        stopTicketTimer();
+        ui.cards.view = 'study';
+        ui.cards.query = '';
+        ui.cards.topic = 'all';
+        ui.cards.ticket = 'all';
+        ui.cards.status = 'all';
+        ui.cards.queue = [file];
+        ui.cards.pos = 0;
+        ui.cards.revealed = r.reveal === '1' || !!r.q;
+        ui.cards.pass = { know: 0, repeat: 0 };
+        ui.cards.ticketRun = null;
+        render();
+        highlightCardRoute(r);
+        return;
+      }
+    }
+
+    if (r.tab === activeTab) {
+      if (forceRender) { updateNav(); render(); }
+      return;
+    }
+    activeTab = r.tab;
     updateNav();
     render();
+  }
+
+  function handleHashChange() {
+    applyRouteFromHash();
+  }
+
+  function handleRoutePop() {
+    applyRouteFromHash();
   }
 
   function startLabClock() {
@@ -5412,23 +7868,49 @@
   }
 
   function init() {
-    activeTab = tabFromHash();
+    const initialRoute = routeInfo();
+    activeTab = initialRoute.tab;
+    let routeRendered = false;
+    if (activeTab === 'drills' && initialRoute.problems && CALC && CALC_TOPICS.length) {
+      startCalcProblems(initialRoute.topic, initialRoute.level);
+      setCalcProblemsUrl();
+    }
     updateNav();
     updateHeader(false);
     startLabClock();
-    render();
+    updateMolarClear();
+    if ((activeTab === 'reference' && (initialRoute.item || initialRoute.section))
+      || (activeTab === 'summaries' && initialRoute.topic)
+      || (activeTab === 'cards' && initialRoute.card)) {
+      applyRouteFromHash(true);
+      routeRendered = true;
+    }
+    if (!routeRendered) render();
     ensureToTop();
     updateToTop();
     window.addEventListener('hashchange', handleHashChange);
+    window.addEventListener('popstate', handleRoutePop);
     document.addEventListener('click', handleClick);
     document.addEventListener('input', handleInput);
     document.addEventListener('change', handleChange);
+    document.addEventListener('submit', handleMolarSubmit);
     document.addEventListener('keydown', handleKeydown);
     document.addEventListener('toggle', handleToggle, true);
     document.addEventListener('touchstart', handleTouchStart, { passive: true });
     document.addEventListener('touchend', handleTouchEnd, { passive: true });
     window.addEventListener('scroll', updateToTop, { passive: true });
+    window.addEventListener('scroll', scheduleCheatTracking, { passive: true });
     window.addEventListener('resize', updateToTop);
+    window.addEventListener('resize', handleMolarResize);
+    window.addEventListener('beforeprint', prepareReferencePrint);
+    window.addEventListener('afterprint', cleanupReferencePrint);
+    const modalRoot = $('#modalRoot');
+    if (modalRoot) {
+      modalRoot.addEventListener('keydown', handleTableModalKeydown);
+      modalRoot.addEventListener('mouseover', handleTableHoverFocus);
+      modalRoot.addEventListener('focusin', handleTableHoverFocus);
+    }
+    updateMolarClear();
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
